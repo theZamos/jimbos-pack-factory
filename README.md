@@ -17,6 +17,9 @@ It is a plain static site: no build step, no server, no accounts. Put this folde
 
 Everything happens in the visitor's browser. Art is never uploaded.
 
+Visits to jimbospackfactory.com are counted with Cloudflare Web Analytics, which doesn't use cookies. Copies of the site hosted
+elsewhere don't count anything.
+
 The `game/` folder holds Balatro's original 2x sheets, so people can see the cards they are replacing. That art belongs to
 LocalThunk and is not covered by any licence here. If it ever has to go, delete the folder: the site keeps working and shows
 empty outlines instead. Exported packs only contain original art where the artist chose to use it, or under a changed Soul gem.
@@ -53,6 +56,7 @@ Not yet: cards added by other mods, and importing packs made elsewhere.
 | `js/app.js` | The interface. |
 | `js/drag.js` | Picking up cards: they tilt, swing and spring back as in the game. Also the sway of the title screen card. |
 | `js/background.js` | The swirling background, adapted from the game's title screen. |
+| `js/visits.js` | Counts visits, on the live site only. |
 
 An exported zip contains `pack-maker.project`, so the zip itself can be reopened and edited. Each pack keeps the key it got when
 it joined the mod (`pack`, `pack_2`, ...), so adding or removing others doesn't reset players' settings.
