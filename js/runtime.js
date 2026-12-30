@@ -161,8 +161,8 @@ if not SMODS.PackMakerLogo then
 end
 
 -- Malverk's menu lists how many cards of each type a pack changes, but shows a 0 for types where only the text or the
--- locked and undiscovered cards change. For packs made with Jimbo's Pack Factory, leave the zeros out and say in words
--- what isn't in the numbers. Shared by every mod, like the cards above.
+-- locked and undiscovered cards change. For packs made with Jimbo's Pack Factory, leave the zeros out and count
+-- those changes on lines of their own. Shared by every mod, like the cards above.
 if Malverk and not SMODS.PackMakerChanges then
     local L = { packs = {} }
     SMODS.PackMakerChanges = L
@@ -182,35 +182,38 @@ if Malverk and not SMODS.PackMakerChanges then
     end
 
     function L.lines(pack)
-        local order, count, text, moves, locked, undiscovered, colours = {}, {}, {}, {}, {}, {}, false
+        local order, count, names, texts = {}, {}, 0, 0
+        local hidden = { locked = {}, undiscovered = {} }
+        local function words(new)
+            if new.name then names = names + 1 end
+            if new.text then texts = texts + 1 end
+        end
+        -- Like Malverk's own numbers, these count every version of a card.
         for _, key in ipairs(pack.textures) do
             local t = AltTextures[key]
             if not count[t.set] then order[#order + 1] = t.set end
             count[t.set] = (count[t.set] or 0) + #t.keys
-            if next(t.localization or {}) then text[t.set] = true end
-            if next(t.hover_moves or {}) then moves[t.set] = true end
-            if next(t.blind_colours or {}) then colours = true end
-            for set in pairs(t.locked_art or {}) do locked[set] = true end
-            for set in pairs(t.undiscovered_art or {}) do undiscovered[set] = true end
+            for _, new in pairs(t.localization or {}) do words(new) end
+            for kind, sets in pairs(hidden) do
+                for set in pairs(t[kind .. '_art'] or {}) do sets[set] = (sets[set] or 0) + 1 end
+            end
         end
-        for key in pairs(pack.loc_txt.localization or {}) do
-            if G.P_CENTERS[key] then text[G.P_CENTERS[key].set] = true end
-        end
+        for _, new in pairs(pack.loc_txt.localization or {}) do words(new) end
 
         local rows = {}
-        for _, set in ipairs(order) do
-            if count[set] > 0 then rows[#rows + 1] = line({ count[set] .. ' ' }, label(set)) end
+        local function add(n, ...)
+            if n > 0 then rows[#rows + 1] = line({ n .. ' ' }, ...) end
         end
-        -- Name the type of card when there is just one.
-        local function note(sets, one, many)
+        for _, set in ipairs(order) do add(count[set], label(set)) end
+        add(names, { 'Names', G.C.IMPORTANT })
+        add(texts, { 'Descriptions', G.C.IMPORTANT })
+        -- Name the type when there is just one. Not all of them are cards, so together they are textures.
+        for _, kind in ipairs({ 'locked', 'undiscovered' }) do
+            local n, sets, word = 0, hidden[kind], kind == 'locked' and 'Locked ' or 'Undiscovered '
+            for _, some in pairs(sets) do n = n + some end
             local set = next(sets)
-            if set then rows[#rows + 1] = next(sets, set) and line(unpack(many)) or line(unpack(one(label(set)))) end
+            if set and not next(sets, set) then add(n, { word }, label(set)) else add(n, { word .. 'Textures', G.C.IMPORTANT }) end
         end
-        note(text, function(l) return { { 'text on ' }, l } end, { { 'card ' }, { 'text', G.C.IMPORTANT } })
-        if colours then rows[#rows + 1] = line({ 'Blind colors', G.C.IMPORTANT }) end
-        note(moves, function(l) return { { 'how ' }, l, { ' move' } } end, { { 'how cards ' }, { 'move', G.C.IMPORTANT } })
-        note(locked, function(l) return { { 'locked ' }, l } end, { { 'locked', G.C.IMPORTANT }, { ' cards' } })
-        note(undiscovered, function(l) return { { 'undiscovered ' }, l } end, { { 'undiscovered', G.C.IMPORTANT }, { ' cards' } })
         return rows
     end
 
