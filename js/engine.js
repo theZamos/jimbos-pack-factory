@@ -42,6 +42,8 @@
   const isSkin = s => s.type === 'Skin';
   const lookOf = s => (s.look || '').trim() || (s.hc ? 'High contrast' : 'Low contrast');
 
+  // Cards from other mods have types of their own. In the game they're part of the same set as the game's own cards.
+  const nameOf = type => TYPE[type].title || TYPE[type].label, setOf = type => TYPE[type].set || type, like = type => (TYPE[type] || {}).like || type;
   const cardInfo = (type, key) => CARD[type + ':' + key];
   const slug = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const hasText = c => !!(c && ((c.name || '').trim() || (c.text || '').trim() || (c.badge || '').trim() || c.badgeColour));
@@ -76,7 +78,7 @@
     mod.modId = o.id || ''; addPack(mod, pack.id); return { mod, packs: [pack] };
   }
   function newSet(type, name) {
-    return { id: newId(), type, name: name || TYPE[type].label, on: true, group: '', cards: {}, iconKey: '', iconArt: null };
+    return { id: newId(), type, name: name || nameOf(type), on: true, group: '', cards: {}, iconKey: '', iconArt: null };
   }
   // Blank mod details are taken from the packs inside.
   const modName = b => (b.mod.name || '').trim() || (b.items[0] && b.items[0].pack.name || '').trim() || 'My Texture Pack';
@@ -200,7 +202,7 @@
     }
 
     const all = t.cards.map(c => c[0]).filter(k => k !== 'c_base' && !info(k).hidden);
-    const full = all.every(k => keys.includes(k)) && all.every(k => !!soulArt(k) === !!info(k).soul) && !['Sticker', 'Stake', 'Logo'].includes(t.id);
+    const full = all.every(k => keys.includes(k)) && all.every(k => !!soulArt(k) === !!info(k).soul) && !['Sticker', 'Stake', 'Logo'].includes(t.id) && !t.mod;
     const base = keys.includes('c_base');
     // Wee Joker shares Joker's spot on the vanilla sheet, so different art needs a compact sheet.
     const spots = {};
@@ -336,8 +338,9 @@
     const names = setKeys(p, key, prefix), order = orderedSets(p), extra = textOnly(p), out = [];
     for (const s of order) {
       const L = layoutOf(s, isIconVariant(p, s)), k = names[s.id], a = [];
-      a.push(`    key = ${q(k)},`, `    set = ${q(s.type)},`, `    path = ${q(k + '.png')},`);
-      if (s.type === 'Logo') a.push(`    px = ${L.w},`, `    py = ${L.h},`);
+      a.push(`    key = ${q(k)},`, `    set = ${q(setOf(s.type))},`, `    path = ${q(k + '.png')},`);
+      const t = TYPE[s.type]; if (t.mod) a.push(`    needs = ${q(t.mod)},`);
+      if (s.type === 'Logo' || t.mod && (t.w !== 71 || t.h !== 95)) a.push(`    px = ${L.w},`, `    py = ${L.h},`);
       if (L.frames) a.push(`    frames = ${L.frames},`);
       if (L.original) a.push('    original_sheet = true,');
       if (L.keys) a.push(`    keys = ${listOf(L.keys, '    ')},`);
@@ -353,10 +356,10 @@
         const t = textTable(artKeys(s).filter(x => x !== 'c_base').map(key => ({ type: s.type, key, c: s.cards[key] })), prefix, '    ');
         if (t) a.push(`    localization = ${t},`);
       }
-      const extra = (name, of) => { const l = artKeys(s).map(k => [k, of(s.cards[k])]).filter(x => x[1]); if (l.length) a.push(`    ${name} = {\n${l.map(([k, v]) => `        ${k} = ${v},`).join('\n')}\n    },`); };
+      const extra = (name, of) => { const l = artKeys(s).map(k => [k, of(s.cards[k])]).filter(x => x[1]); if (l.length) a.push(`    ${name} = {\n${l.map(([k, v]) => `        ${luaKey(k)} = ${v},`).join('\n')}\n    },`); };
       if (s.type === 'Blind') extra('blind_colours', c => hex(c.colour, '') && `HEX('${hex(c.colour)}')`);
       extra('hover_moves', c => c.soul && canSoul(s.type) && MOVES.some(m => m[0] && m[0] === c.move) && q(c.move));
-      a.push(`    loc_txt = { name = ${q(s.name || TYPE[s.type].label)} },`);
+      a.push(`    loc_txt = { name = ${q(s.name || nameOf(s.type))} },`);
       out.push(`AltTexture({\n${a.join('\n')}\n})\n`);
     }
     const a = [`    key = ${q(key)},`, `    textures = ${listOf(order.map(s => prefix + '_' + names[s.id]), '    ')},`];
@@ -413,6 +416,8 @@
     // Only the Mods menu shows a name when there's nothing but card skins, so that's the one to ask for.
     const first = b.items[0] && b.items[0].pack; if (first && !(p.name || '').trim() && !(first.name || '').trim() && onlySkins(first)) add('stop', 'Give your mod a name.');
     for (const { pack } of b.items) if (pack.by && pack.by !== p.author) add('tip', `"${pack.name}" is by ${pack.by}. Ask before you share it, and credit them.`);
+    const other = [...new Set(b.items.flatMap(x => filled(x.pack)).map(s => TYPE[s.type].modName).filter(Boolean))];
+    if (other.length) add('tip', `Players only see your ${other.join(' and ')} cards if they have ${other.length > 1 ? 'those mods' : 'that mod'}. Everything else works without ${other.length > 1 ? 'them' : 'it'}.`);
     for (const { pack } of b.items) for (const x of checkPack(pack)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || 'Unnamed pack'}: ${x.msg}` : x.msg });
     return out;
   }
@@ -426,7 +431,7 @@
 
     for (const [s] of skins) if (!(s.name || '').trim() || s.name === TYPE.Skin.label) add('tip', 'Give your card skin its own name. Players see it under Customize Deck.', 'cards');
     for (const s of p.sets) {
-      const keys = artKeys(s), label = s.name || TYPE[s.type].label;
+      const keys = artKeys(s), label = s.name || nameOf(s.type);
       if (!keys.length) { if (Object.keys(s.cards).length === 0) add('tip', `"${label}" has no cards, so it will be left out.`, 'cards'); }
       const orphan = Object.entries(s.cards).filter(([k, c]) => !c.art && hasText(c) && !TEXT_ONLY.includes(s.type));
       if (orphan.length) add('warn', `"${label}": ${orphan.map(([k]) => cardInfo(s.type, k).name).join(', ')} has new text but no art. Malverk can only change the text of ${TYPE[s.type].label.toLowerCase()} that have new art.`, 'cards');
@@ -473,7 +478,7 @@
     return out;
   }
 
-  const api = { canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
+  const api = { CARD, TEXT, nameOf, setOf, like, canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
   root.PM = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
