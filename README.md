@@ -56,10 +56,24 @@ original art. Dropping that file on the site adds the mod's cards next to the ga
 - Exported packs don't depend on the other mod. Without it, its cards are left out and the rest works.
 - After a mod updates, adding a new file replaces the old one. Cards the mod no longer has are kept if a pack has art for them.
 
+## Languages
+
+The site speaks the game's 15 languages. It starts in the browser's language, the menu at the top switches, and a link can ask for
+one with `?lang=fr`. Card names, descriptions and badges are the game's own translations. The rest was translated for this site,
+so corrections are very welcome.
+
+- `lang/<code>.json` holds the site's own words. The English text is the key, so nothing has to be added for English. `{words}` in
+  braces are filled in by the site. A list holds the forms for different numbers: one and more, or one, few and many.
+- `lang/game/<code>.json` holds the game's card names and descriptions.
+- `fonts/` has the game's fonts: m6x11plus for most languages, and Noto Sans in small pieces for Russian, Chinese, Japanese and Korean.
+- A text without a translation shows in English, so new features can be added before they are translated.
+- Downloads stay the same in any language, except for texts the artist left empty. Those are filled in with the artist's language.
+
 ## Files
 
 | File | What it does |
 | --- | --- |
+| `js/i18n.js` | The languages: choosing one, fetching its files and filling in texts. |
 | `js/data.js` | Every card: its key, name and place on the game's sheet. Add new cards here. |
 | `js/text.js` | The original names, descriptions, numbers and badges, recorded from the game's own code. |
 | `js/richtext.js` | Balatro's text codes: drawing them like the game, and editing them. |
@@ -78,3 +92,4 @@ it joined the mod (`pack`, `pack_2`, ...), so adding or removing others doesn't 
 ## Credits
 
 Unofficial fan tool. Balatro and its original art are by LocalThunk, Malverk is by Eremel_, and the m6x11 font is by Daniel Linssen.
+The Noto Sans fonts are under the SIL Open Font License, see `fonts/NOTO-LICENSE.txt`.

@@ -2,6 +2,7 @@
 // card types like the game's own. Like engine.js, nothing in here touches the page.
 (function (root) {
   const PM = root.PM || require('./engine.js');
+  const { T } = root.I18N || require('./i18n.js');
   const MODS = PM.MODS = {};               // {mod id: the cleaned file}
   const BAD = /[<>"]/g, clean = (s, n = 200) => typeof s === 'string' ? s.replace(BAD, '').slice(0, n) : '';
   const list = a => Array.isArray(a) ? a : [], int = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
@@ -15,9 +16,9 @@
 
   // Checks a file and keeps only what's needed. Reads both the exporter's files and the copies in saved packs.
   function readCards(o) {
-    if (!o || o.format !== 'pack-factory-cards') throw new Error('That file isn\'t from the Pack Factory Exporter mod.');
-    if (o.version !== 1) throw new Error('That file is from a newer exporter. Reload this page and try again.');
-    const m = o.mod || {}; if (!goodKey(m.id)) throw new Error('That file doesn\'t say which mod it\'s from.');
+    if (!o || o.format !== 'pack-factory-cards') throw new Error(T("That file isn't from the Pack Factory Exporter mod."));
+    if (o.version !== 1) throw new Error(T('That file is from a newer exporter. Reload this page and try again.'));
+    const m = o.mod || {}; if (!goodKey(m.id)) throw new Error(T("That file doesn't say which mod it's from."));
     const out = { format: o.format, version: 1, mod: { id: m.id, name: clean(m.name, 80).trim() || m.id, version: clean(m.version, 40), author: list(m.author).map(a => clean(a, 80)).filter(Boolean) }, colours: {}, types: [], others: [] };
     for (const [k, v] of Object.entries(o.colours || {})) if (/^\w{1,60}$/.test(k) && PM.hex(v, '')) out.colours[k.toLowerCase()] = PM.hex(v);
     for (const x of list(o.others)) if (x && clean(x.label) && int(x.n, 1, 99999)) out.others.push({ label: clean(x.label), n: x.n });

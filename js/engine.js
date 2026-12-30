@@ -4,16 +4,17 @@
   const TYPES = root.PM_TYPES || require('./data.js');
   const TEXT = root.PM_TEXT || require('./text.js');
   const RUNTIME = root.PM_RUNTIME || require('./runtime.js');
+  const I18N = root.I18N || require('./i18n.js'), { T, N, K, and, or } = I18N;
   const TYPE = Object.fromEntries(TYPES.map(t => [t.id, t]));
   const CARD = {};
   // The pictures the collection shows for cards the player hasn't unlocked or found yet. They sit on the same sheets.
   // The floating question mark is on another sheet: its place there comes last.
   const HIDDEN = {
-    Joker: [['joker_locked', 'Locked Joker', 8, 9], ['joker_undiscovered', 'Undiscovered Joker', 9, 9, 5]],
-    Tarot: [['tarot_undiscovered', 'Undiscovered Tarot', 6, 2, 6]], Planet: [['planet_undiscovered', 'Undiscovered Planet', 7, 2, 6]], Spectral: [['spectral_undiscovered', 'Undiscovered Spectral', 5, 2, 6]],
-    Voucher: [['voucher_locked', 'Locked Voucher', 8, 3], ['voucher_undiscovered', 'Undiscovered Voucher', 8, 2, 6]],
-    Booster: [['booster_undiscovered', 'Undiscovered Booster', 0, 5, 6]], Back: [['back_locked', 'Locked Deck', 4, 0]],
-    Tag: [['tag_undiscovered', 'Undiscovered Tag', 3, 4]], Blind: [['blind_undiscovered', 'Undiscovered Blind', 0, 30]]
+    Joker: [['joker_locked', K('Locked Joker'), 8, 9], ['joker_undiscovered', K('Undiscovered Joker'), 9, 9, 5]],
+    Tarot: [['tarot_undiscovered', K('Undiscovered Tarot'), 6, 2, 6]], Planet: [['planet_undiscovered', K('Undiscovered Planet'), 7, 2, 6]], Spectral: [['spectral_undiscovered', K('Undiscovered Spectral'), 5, 2, 6]],
+    Voucher: [['voucher_locked', K('Locked Voucher'), 8, 3], ['voucher_undiscovered', K('Undiscovered Voucher'), 8, 2, 6]],
+    Booster: [['booster_undiscovered', K('Undiscovered Booster'), 0, 5, 6]], Back: [['back_locked', K('Locked Deck'), 4, 0]],
+    Tag: [['tag_undiscovered', K('Undiscovered Tag'), 3, 4]], Blind: [['blind_undiscovered', K('Undiscovered Blind'), 0, 30]]
   };
   for (const t of TYPES) for (const [key, name, x, y, sx, sy] of t.cards)
     CARD[t.id + ':' + key] = { key, name, x, y, soul: sx === undefined ? null : { x: sx, y: sy } };
@@ -33,20 +34,34 @@
   const SHOWN = { j_wee: { size: .7 }, j_half: { top: 95 / 1.7 }, j_photograph: { top: 95 / 1.2 }, j_square: { top: 71 } };
 
   // Ways a hovering layer can move. The code for each is in runtime.js.
-  const MOVES = [['', 'Normal'], ['still', 'Stay still'], ['sway', 'Sway'], ['bounce', 'Bounce'], ['spin', 'Spin'], ['pulse', 'Pulse'], ['circle', 'Circle'], ['hologram', 'Hologram']];
+  const MOVES = [['', K('Normal')], ['still', K('Stay still')], ['sway', K('Sway')], ['bounce', K('Bounce')], ['spin', K('Spin')], ['pulse', K('Pulse')], ['circle', K('Circle')], ['hologram', K('Hologram')]];
   // The game's own colour for each blind.
   const BLIND_COLOUR = { small: '1679B4', big: 'AE7C1B', ox: 'B95B08', hook: 'A84024', mouth: 'AE718E', fish: '3E85BD', club: 'B9CB92', manacle: '575757', tooth: 'B52D2D', wall: '8A59A5', house: '5186A8', mark: '6A3847', final_bell: '009CFD', wheel: '50BF7C', arm: '6865F3', psychic: 'EFC03C', goad: 'B95C96', water: 'C6E0EB', eye: '4B71E4', plant: '709284', needle: '5C6E31', head: 'AC9DB4', final_leaf: '56A786', final_vessel: '8A71E1', window: 'A9A295', serpent: '439A4F', pillar: '7E6752', flint: 'E56A2F', final_acorn: 'FDA200', final_heart: 'AC3232' };
   // Card skins. A skin can have several colour versions: each is a set whose "of" is the id of the skin's first one.
   const SUITS = [['Hearts', 'F03464', 'F83B2F'], ['Clubs', '235955', '008EE6'], ['Diamonds', 'F06B3F', 'E29000'], ['Spades', '403995', '4F31B9']];
   const RANK = { T: '10', J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' };
   const isSkin = s => s.type === 'Skin';
-  const lookOf = s => (s.look || '').trim() || (s.hc ? 'High contrast' : 'Low contrast');
+  const lookOf = s => (s.look || '').trim() || (s.hc ? T('High contrast') : T('Low contrast'));
 
   // Cards from other mods have types of their own. In the game they're part of the same set as the game's own cards.
   const nameOf = type => TYPE[type].title || TYPE[type].label, setOf = type => TYPE[type].set || type, like = type => (TYPE[type] || {}).like || type;
   const cardInfo = (type, key) => CARD[type + ':' + key];
   const slug = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const hasText = c => !!(c && ((c.name || '').trim() || (c.text || '').trim() || (c.badge || '').trim() || c.badgeColour));
+
+  // Shows the cards in another language, with the game's own words from lang/game/. null goes back to English.
+  // Cards of other mods stay as the mod's file has them.
+  const EN = { label: {}, name: {}, text: {} };
+  for (const t of TYPES) { EN.label[t.id] = t.label; EN.name[t.id] = Object.fromEntries(t.cards.map(c => [c[0], c[1]])); EN.text[t.id] = TEXT[t.id]; }
+  function speak(game) {
+    const g = game || { types: {}, names: {}, text: {} };
+    for (const t of TYPES) if (!t.mod) {
+      const names = g.names[t.id] || {}, text = g.text[t.id] || {}, own = EN.text[t.id]; t.label = g.types[t.id] || T(EN.label[t.id]);
+      for (const c of t.cards) { const [k] = c, en = EN.name[t.id][k]; c[1] = CARD[t.id + ':' + k].name = names[k] || (text[k] || [])[0] || T(en); }
+      if (own) TEXT[t.id] = Object.fromEntries(Object.entries(own).map(([k, o]) => { const x = text[k]; return [k, x ? [x[0], x[1] || [], x[2] || o[2], o[3], x[3] || o[4], o[5], x[4] || o[6], x[5] || o[7]] : o]; }));
+    }
+  }
+  const englishName = (type, key) => (EN.name[type] || {})[key] || cardInfo(type, key).name;
 
   // What the game shows on an unchanged card.
   const original = (type, key) => {
@@ -81,9 +96,15 @@
     return { id: newId(), type, name: name || nameOf(type), on: true, group: '', cards: {}, iconKey: '', iconArt: null };
   }
   // Blank mod details are taken from the packs inside.
-  const modName = b => (b.mod.name || '').trim() || (b.items[0] && b.items[0].pack.name || '').trim() || 'My Texture Pack';
-  const modText = b => (b.mod.desc || '').trim() ? b.mod.desc : b.items.length === 1 ? b.items[0].pack.packText || '' : b.items.length ? `Adds ${b.items.map(x => x.pack.name || 'My Texture Pack').join(',\n').replace(/,\n([^\n]*)$/, '\nand $1')}` : '';
-  const prefixOf = b => slug(b.mod.prefix) || slug(modName(b)).slice(0, 24).replace(/_+$/, '') || 'mypack';
+  const modName = b => (b.mod.name || '').trim() || (b.items[0] && b.items[0].pack.name || '').trim() || T('My Texture Pack');
+  const modText = b => (b.mod.desc || '').trim() ? b.mod.desc : b.items.length === 1 ? b.items[0].pack.packText || '' : b.items.length ? T('Adds {packs}\nand {last}', { packs: b.items.slice(0, -1).map(x => x.pack.name || T('My Texture Pack')).join(',\n'), last: b.items[b.items.length - 1].pack.name || T('My Texture Pack') }) : '';
+  // Names in other alphabets have no letters that work in a prefix, so those get a short code made from the name.
+  const codeOf = s => { let h = 5381; for (const c of s) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return 'pack_' + h.toString(36); };
+  const prefixOf = b => {
+    if (slug(b.mod.prefix)) return slug(b.mod.prefix);
+    const n = modName(b), s = slug(n).slice(0, 24).replace(/_+$/, '');
+    return !/[a-z]/.test(s) && /\p{L}/u.test(n) ? codeOf(n) : s || 'mypack';
+  };
   const idOf = b => (b.mod.modId || '').trim() || prefixOf(b);
 
   // A hovering layer works on its own: the card under it is then see-through.
@@ -368,8 +389,8 @@
     if (p.dynamicIcon && order.length > 1 && order.filter(s => isIconVariant(p, s)).length > 1) a.push('    dynamic_display = true,');
     const loc = textTable(extra, prefix, '        ', true);
     if (loc) a.push('    localization = true,');
-    const desc = lines(p.packText || 'A custom texture pack');
-    a.push(`    loc_txt = {\n        name = ${q(p.name || 'My Texture Pack')},\n        text = {\n${desc.map(l => '            ' + q(l) + ',').join('\n')}\n        },${loc ? `\n        localization = ${loc},` : ''}\n    },`);
+    const desc = lines(p.packText || T('A custom texture pack'));
+    a.push(`    loc_txt = {\n        name = ${q(p.name || T('My Texture Pack'))},\n        text = {\n${desc.map(l => '            ' + q(l) + ',').join('\n')}\n        },${loc ? `\n        localization = ${loc},` : ''}\n    },`);
     out.push(`TexturePack({\n${a.join('\n')}\n})\n`);
     return out;
   }
@@ -386,13 +407,13 @@
   // opening a mod here again and downloading it doesn't add it twice. The
   // empty line above it holds a space, so there's something to give it height in the game.
   const SITE = 'jimbospackfactory.com';
-  const modDesc = b => `${lines(modText(b).trim() ? modText(b) : 'A texture pack.').join('\n')}\n \n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
+  const modDesc = b => `${lines(modText(b).trim() ? modText(b) : T('A texture pack.')).join('\n')}\n \n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
   function buildLoc(b) {
     return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(modName(b))},\n                text = {\n${lines(modDesc(b)).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
   }
 
   function buildJson(b) {
-    const plain = modText(b).replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim() || 'A texture pack.';
+    const plain = modText(b).replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim() || T('A texture pack.');
     const p = b.mod, j = {
       id: idOf(b), name: modName(b), display_name: p.badgeLabel || modName(b),
       author: (p.author || 'Unknown').split(',').map(s => s.trim()).filter(Boolean),
@@ -408,65 +429,66 @@
   // level 'stop' blocks the download; 'warn' and 'tip' do not.
   function check(b) {
     const out = [], add = (level, msg) => out.push({ level, msg, where: 'mod' }), p = b.mod;
-    if (!b.items.length) add('stop', 'Choose at least one pack to put in the mod.');
-    if (!(p.author || '').trim()) add('stop', 'Add an author name.');
-    if (p.modId && !/^[A-Za-z0-9_-]+$/.test(p.modId)) add('stop', 'The mod ID can only use letters, numbers, _ and -.');
-    if (/^(malverk|steamodded|balatro|lovely)$/i.test(idOf(b)) || /^(malverk|smods|alt_tex|texpack|b|c|j|m|p|v|e)$/i.test(prefixOf(b))) add('stop', `"${prefixOf(b)}" is already used by the game or another mod. Pick a different name or prefix.`);
-    if (!/^\d+\.\d+\.\d+([~.a-zA-Z0-9-]*)$/.test(p.version || '')) add('stop', 'The version should look like 1.0.0.');
+    if (!b.items.length) add('stop', T('Choose at least one pack to put in the mod.'));
+    if (!(p.author || '').trim()) add('stop', T('Add an author name.'));
+    if (p.modId && !/^[A-Za-z0-9_-]+$/.test(p.modId)) add('stop', T('The mod ID can only use letters, numbers, _ and -.'));
+    if (/^(malverk|steamodded|balatro|lovely)$/i.test(idOf(b)) || /^(malverk|smods|alt_tex|texpack|b|c|j|m|p|v|e)$/i.test(prefixOf(b))) add('stop', T('"{prefix}" is already used by the game or another mod. Pick a different name or prefix.', { prefix: prefixOf(b) }));
+    if (!/^\d+\.\d+\.\d+([~.a-zA-Z0-9-]*)$/.test(p.version || '')) add('stop', T('The version should look like 1.0.0.'));
     // Only the Mods menu shows a name when there's nothing but card skins, so that's the one to ask for.
-    const first = b.items[0] && b.items[0].pack; if (first && !(p.name || '').trim() && !(first.name || '').trim() && onlySkins(first)) add('stop', 'Give your mod a name.');
-    for (const { pack } of b.items) if (pack.by && pack.by !== p.author) add('tip', `"${pack.name}" is by ${pack.by}. Ask before you share it, and credit them.`);
+    const first = b.items[0] && b.items[0].pack; if (first && !(p.name || '').trim() && !(first.name || '').trim() && onlySkins(first)) add('stop', T('Give your mod a name.'));
+    for (const { pack } of b.items) if (pack.by && pack.by !== p.author) add('tip', T('"{pack}" is by {author}. Ask before you share it, and credit them.', { pack: pack.name, author: pack.by }));
     const other = [...new Set(b.items.flatMap(x => filled(x.pack)).map(s => TYPE[s.type].modName).filter(Boolean))];
-    if (other.length) add('tip', `Players only see your ${other.join(' and ')} cards if they have ${other.length > 1 ? 'those mods' : 'that mod'}. Everything else works without ${other.length > 1 ? 'them' : 'it'}.`);
-    for (const { pack } of b.items) for (const x of checkPack(pack)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || 'Unnamed pack'}: ${x.msg}` : x.msg });
+    if (other.length) add('tip', N(other.length, 'Players only see your {mods} cards if they have that mod. Everything else works without it.', 'Players only see your {mods} cards if they have those mods. Everything else works without them.', { mods: and(other) }));
+    for (const { pack } of b.items) for (const x of checkPack(pack)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || T('Unnamed pack')}: ${x.msg}` : x.msg });
     return out;
   }
+  const lower = s => I18N.lang !== 'en' ? s : s.toLowerCase(); // Other languages have capitals inside, or none.
   const onlySkins = p => filled(p).length > 0 && !usable(p).length;
   function checkPack(p) {
     const out = [], add = (level, msg, where) => out.push({ level, msg, where });
     const u = usable(p), all = filled(p), skins = skinsOf(p);
-    if (!(p.name || '').trim() && !onlySkins(p)) add('stop', 'Give your pack a name.', 'info');
-    if (!all.length) add('stop', 'Add art to at least one card.', 'cards');
-    if (u.length && !(p.packText || '').trim()) add('tip', 'There is no description for the Textures menu.', 'info');
+    if (!(p.name || '').trim() && !onlySkins(p)) add('stop', T('Give your pack a name.'), 'info');
+    if (!all.length) add('stop', T('Add art to at least one card.'), 'cards');
+    if (u.length && !(p.packText || '').trim()) add('tip', T('There is no description for the Textures menu.'), 'info');
 
-    for (const [s] of skins) if (!(s.name || '').trim() || s.name === TYPE.Skin.label) add('tip', 'Give your card skin its own name. Players see it under Customize Deck.', 'cards');
+    for (const [s] of skins) if (!(s.name || '').trim() || [TYPE.Skin.label, EN.label.Skin].includes(s.name)) add('tip', T('Give your card skin its own name. Players see it under Customize Deck.'), 'cards');
     for (const s of p.sets) {
       const keys = artKeys(s), label = s.name || nameOf(s.type);
-      if (!keys.length) { if (Object.keys(s.cards).length === 0) add('tip', `"${label}" has no cards, so it will be left out.`, 'cards'); }
+      if (!keys.length) { if (Object.keys(s.cards).length === 0) add('tip', T('"{name}" has no cards, so it will be left out.', { name: label }), 'cards'); }
       const orphan = Object.entries(s.cards).filter(([k, c]) => !c.art && hasText(c) && !TEXT_ONLY.includes(s.type));
-      if (orphan.length) add('warn', `"${label}": ${orphan.map(([k]) => cardInfo(s.type, k).name).join(', ')} has new text but no art. Malverk can only change the text of ${TYPE[s.type].label.toLowerCase()} that have new art.`, 'cards');
+      if (orphan.length) add('warn', T('"{name}": {cards} has new text but no art. Malverk can only change the text of {type} that have new art.', { name: label, cards: orphan.map(([k]) => cardInfo(s.type, k).name).join(I18N.comma), type: lower(TYPE[s.type].label) }), 'cards');
       if (!keys.length) continue;
       if (CAN_SOUL.includes(s.type)) {
         const flat = keys.filter(k => cardInfo(s.type, k).soul && !cardInfo(s.type, k).hidden && !s.cards[k].soul);
-        if (flat.length) add('warn', `"${label}": ${flat.map(k => cardInfo(s.type, k).name).join(', ')} normally ${flat.length > 1 ? 'have' : 'has'} a hovering layer. Without one, only the card itself will show.`, 'cards');
+        if (flat.length) add('warn', N(flat.length, '"{name}": {cards} normally has a hovering layer. Without one, only the card itself will show.', '"{name}": {cards} normally have a hovering layer. Without one, only the card itself will show.', { name: label, cards: flat.map(k => cardInfo(s.type, k).name).join(I18N.comma) }), 'cards');
       }
       if (s.type === 'Stake') {
         const st = keys.filter(k => s.cards[k].sticker);
-        if (st.length && st.length < keys.length) add('stop', `"${label}": add a Joker sticker to every stake you changed, or to none. The others would turn invisible.`, 'cards');
+        if (st.length && st.length < keys.length) add('stop', T('"{name}": add a Joker sticker to every stake you changed, or to none. The others would turn invisible.', { name: label }), 'cards');
       }
       if (s.type === 'Booster') {
         const names = {};
         for (const k of keys) { const c = s.cards[k]; if (hasText(c)) (names[textKey('Booster', k)] = names[textKey('Booster', k)] || new Set()).add((c.name || '') + '|' + (c.text || '')); }
-        if (Object.values(names).some(x => x.size > 1)) add('warn', `"${label}": booster packs of the same kind share one name, so only the first name you gave each kind is used.`, 'cards');
+        if (Object.values(names).some(x => x.size > 1)) add('warn', T('"{name}": booster packs of the same kind share one name, so only the first name you gave each kind is used.', { name: label }), 'cards');
       }
     }
 
     for (const s of p.sets) for (const [k, c] of Object.entries(s.cards)) if (CAN_RENAME.includes(s.type)) {
       const t = codeTrouble(s.type, k, c.text), n = cardInfo(s.type, k).name;
-      if (t.missing.length) add('warn', `${n}: the new description leaves out ${t.missing.map(x => `#${x}#`).join(', ')}, so players won't see ${t.missing.length > 1 ? 'those numbers' : 'that number'}.`, 'cards');
-      if (t.unknown.length) add('warn', `${n} has no ${t.unknown.map(x => `#${x}#`).join(' or ')}, so the game will show "ERROR" there.`, 'cards');
+      if (t.missing.length) add('warn', N(t.missing.length, "{card}: the new description leaves out {codes}, so players won't see that number.", "{card}: the new description leaves out {codes}, so players won't see those numbers.", { card: n, codes: t.missing.map(x => `#${x}#`).join(I18N.comma) }), 'cards');
+      if (t.unknown.length) add('warn', T('{card} has no {codes}, so the game will show "ERROR" there.', { card: n, codes: or(t.unknown.map(x => `#${x}#`)) }), 'cards');
     }
 
     // Same card in two sets that both start on: the later one wins.
     const owner = {}, clash = new Set();
     for (const s of orderedSets(p)) if (startsOn(p, s)) for (const k of artKeys(s)) {
-      if (owner[k] && !clash.has(owner[k].id + s.id)) { clash.add(owner[k].id + s.id); add('warn', `"${owner[k].name}" and "${s.name}" both change some of the same cards and both start on. "${s.name}" will win.`, 'variants'); }
+      if (owner[k] && !clash.has(owner[k].id + s.id)) { clash.add(owner[k].id + s.id); add('warn', T('"{first}" and "{second}" both change some of the same cards and both start on. "{second}" will win.', { first: owner[k].name, second: s.name }), 'variants'); }
       owner[k] = s;
     }
     const icon = iconSetOf(p);
     if (icon && icon.iconArt && !['Blind'].includes(icon.type)) {
       const L = layoutOf(icon, true);
-      if (L.soulKeys && L.soulKeys.includes(L.keys[0])) add('warn', `Every card in "${icon.name}" hovers, so Malverk will draw ${cardInfo(icon.type, L.keys[0]).name}'s hovering layer over your custom pack icon.`, 'variants');
+      if (L.soulKeys && L.soulKeys.includes(L.keys[0])) add('warn', T('Every card in "{name}" hovers, so Malverk will draw {card}\'s hovering layer over your custom pack icon.', { name: icon.name, card: cardInfo(icon.type, L.keys[0]).name }), 'variants');
     }
     return out;
   }
@@ -478,7 +500,7 @@
     return out;
   }
 
-  const api = { CARD, TEXT, nameOf, setOf, like, canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
+  const api = { CARD, TEXT, speak, englishName, lower, nameOf, setOf, like, canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
   root.PM = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

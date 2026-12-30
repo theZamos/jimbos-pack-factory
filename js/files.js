@@ -1,6 +1,6 @@
 // Zip reading/writing, image handling, sheet drawing, and saving in the browser.
 (function () {
-  const F = window.PF = {};
+  const F = window.PF = {}, { T } = window.I18N;
   const enc = new TextEncoder(), dec = new TextDecoder();
 
   // ---- Zip -------------------------------------------------------------
@@ -33,7 +33,7 @@
     const tail = Math.min(file.size, 70000), t = new DataView(await file.slice(file.size - tail).arrayBuffer());
     let e = t.byteLength - 22;
     while (e >= 0 && t.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw new Error('not a zip');
+    if (e < 0) throw new Error(T('That zip could not be read.'));
     const n = t.getUint16(e + 10, true), size = t.getUint32(e + 12, true), cd = t.getUint32(e + 16, true);
     const start = file.size - tail + e - size, base = start - cd;
     const buf = await file.slice(start, start + size).arrayBuffer(), v = new DataView(buf), out = {};
@@ -56,13 +56,13 @@
   // Stored art: {a: 1x data URL, b: 2x data URL, f: frames}. Either size may be missing.
   const cache = new Map();
   F.load = src => {
-    if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { cache.delete(src); no(new Error('That image could not be read.')); }; i.src = src; }));
+    if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { cache.delete(src); no(new Error(T('That image could not be read.'))); }; i.src = src; }));
     if (cache.size > 900) cache.delete(cache.keys().next().value);
     return cache.get(src);
   };
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; return [c, g]; };
   F.canvas = canvas;
-  F.fromFile = async file => { const u = URL.createObjectURL(file); try { const i = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`"${file.name}" could not be read as an image.`)); i.src = u; }); const [c, g] = canvas(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); return c; } finally { URL.revokeObjectURL(u); } };
+  F.fromFile = async file => { const u = URL.createObjectURL(file); try { const i = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(T('"{file}" could not be read as an image.', { file: file.name }))); i.src = u; }); const [c, g] = canvas(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); return c; } finally { URL.revokeObjectURL(u); } };
   F.src = img => img ? (img.b || img.a) : '';
 
   F.crop = (src, x, y, w, h, tw = w, th = h) => { const [c, g] = canvas(tw, th); g.drawImage(src, x, y, w, h, 0, 0, tw, th); return c; };

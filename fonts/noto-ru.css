@@ -1,0 +1,3 @@
+/* Made by tools/lang/fonts.py: the game's font for this language, at the size the game gives it next to its pixel font. */
+@font-face{font-family:noto-ru;src:url(noto-ru-0.woff2) format('woff2');font-display:swap;size-adjust:84%;unicode-range:U+20-7e,U+a0,U+a9,U+ab,U+b7,U+bb,U+d7,U+410-428,U+42d-44f,U+451,U+2013-2014,U+2018-2019,U+201c-201e,U+2026}
+@font-face{font-family:noto-ru;src:url(noto-ru-1.woff2) format('woff2');font-display:swap;size-adjust:84%;unicode-range:U+a1-a8,U+aa,U+ac-b6,U+b8-ba,U+bc-d6,U+d8-17f,U+400-40f,U+429-42c,U+450,U+452-45f,U+490-491}
