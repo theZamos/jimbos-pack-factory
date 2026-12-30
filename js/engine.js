@@ -308,7 +308,7 @@
     }
     for (const { pack, key } of b.items) if (usable(pack).length) out.push(...packLua(pack, key, prefix));
     for (const { pack, key } of b.items) out.push(...skinLua(pack, key, prefix));
-    if (modText(b).trim()) out.push(`-- Light text without a white box in the Mods menu\nSMODS.current_mod.description_loc_vars = function()\n    return { background_colour = G.C.CLEAR, text_colour = G.C.WHITE, scale = ${DESC_SCALE}, shadow = true }\nend\n`);
+    out.push(`-- Light text without a white box in the Mods menu\nSMODS.current_mod.description_loc_vars = function()\n    return { background_colour = G.C.CLEAR, text_colour = G.C.WHITE, scale = ${DESC_SCALE}, shadow = true }\nend\n`);
     if (b.mod.modicon) out.push(`SMODS.Atlas({\n    key = 'modicon',\n    path = 'modicon.png',\n    px = 34,\n    py = 34,\n})\n`);
     return out.join('\n');
   }
@@ -379,16 +379,20 @@
     const codes = c.split(',').map(x => /^s:\d*\.?\d+$/.test(x) ? 's:' + +(x.slice(2) * DESC_SCALE).toFixed(3) : x), has = k => codes.some(x => x.startsWith(k + ':'));
     return `{${(has('E') || has('B') || has('X')) && !has('C') && !has('V') ? 'C:white,' : ''}${codes.join(',')}}`;
   });
+  // Every mod ends its description with where it was made. It's added on export, never to the artist's own text, so
+  // opening a mod here again and downloading it doesn't add it twice.
+  const SITE = 'thezamos.github.io/jimbos-pack-factory';
+  const modDesc = b => `${lines(modText(b).trim() ? modText(b) : 'A texture pack.').join('\n')}\n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
   function buildLoc(b) {
-    const text = modText(b); if (!text.trim()) return '';
-    return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(modName(b))},\n                text = {\n${lines(text).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
+    return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(modName(b))},\n                text = {\n${lines(modDesc(b)).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
   }
 
   function buildJson(b) {
+    const plain = modText(b).replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim() || 'A texture pack.';
     const p = b.mod, j = {
       id: idOf(b), name: modName(b), display_name: p.badgeLabel || modName(b),
       author: (p.author || 'Unknown').split(',').map(s => s.trim()).filter(Boolean),
-      description: modText(b).replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim() || 'A texture pack.',
+      description: `${plain}${/[.!?]$/.test(plain) ? '' : '.'} Made with Jimbo's Pack Factory: https://${SITE}/`,
       prefix: prefixOf(b), main_file: 'main.lua', version: p.version || '1.0.0', priority: 0,
       badge_colour: hex(p.badgeColour, '3FC7EB'), badge_text_colour: hex(p.badgeText, 'FFFFFF'),
       dependencies: []
@@ -468,7 +472,7 @@
     return out;
   }
 
-  const api = { canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
+  const api = { canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
   root.PM = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
