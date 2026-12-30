@@ -91,8 +91,11 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 .pic.wee img,.pic.wee .o{image-rendering:auto}.pic.wee .o{clip-path:inset(.6px)}
 .pic.cut>img:not(.hov),.pic.cut>.o:not(.hov){clip-path:inset(0 0 var(--cut) 0)}
 .pic.none::before{content:"";position:absolute;inset:0;border:3px dashed #6d8388;background:#ffffff0a}
-.pic .strip{overflow:hidden;position:absolute;inset:0}.pic .strip img{width:calc(100%*var(--n));height:100%;inset:0 auto auto 0;max-width:none;animation:strip var(--t) steps(var(--n)) infinite}
+.pic .strip{overflow:hidden;position:absolute;inset:0}.pic .strip img{width:calc(100%*var(--n));height:100%;inset:0 auto auto 0;max-width:none;animation:strip var(--t) steps(var(--n)) var(--d) infinite}
 @keyframes strip{to{transform:translateX(-100%)}}
+/* Original blinds: their frames sit side by side on the game's sheet. */
+.pic .ani{animation:ani var(--t) steps(var(--n)) var(--d) infinite}
+@keyframes ani{to{background-position-x:calc((var(--sx) + var(--fw)*var(--n))*-1*var(--s))}}
 /* The clip hides the edge line browsers draw on turning images. */
 .pic .hov,.pic .gem{will-change:transform;clip-path:inset(.6px)}
 .pic .sh{filter:brightness(0);opacity:.3}

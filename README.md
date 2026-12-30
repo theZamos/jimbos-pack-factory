@@ -32,6 +32,7 @@ empty outlines instead. The browser tab icon, `favicon.ico` and `icon.png`, is t
 - Several packs in one mod, with a coloured Mods menu description and an icon. The description ends with a small credit to this site.
 - Playing card skins for any number of cards, with high contrast and other colour versions
 - Hovering layers on any card, with or without art under them, and a choice of movements
+- Animated blinds, which move in the previews at the game's own speed
 - Blind colours
 - Locked and undiscovered cards, vouchers, booster packs, decks, tags and blinds, as shown in the collection. The floating question mark can be replaced or hidden
 - Saving any card or whole sheet, yours or the original, at 1x or 2x
