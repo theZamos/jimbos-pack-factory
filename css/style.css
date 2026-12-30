@@ -1,5 +1,5 @@
 @font-face{font-family:m6x11;src:url(../fonts/m6x11plus.ttf);font-display:swap}
-:root{color-scheme:dark;--panel:#374244;--well:#1e2b2d;--mid:#4f6367;--grey:#5f7377;--line:#b9c2d2;--red:#fe5f55;--blue:#009dff;--green:#35a077;--orange:#e88a00;--purple:#5560b0;--ink:#4f6367;--p:3px;--u:1px;--ub:2px;--U:56.25px;--edition:#e6b3d9;--dark-edition:#9966cc;
+:root{color-scheme:dark;--panel:#374244;--well:#1e2b2d;--mid:#4f6367;--grey:#5f7377;--line:#b9c2d2;--red:#fe5f55;--blue:#009dff;--green:#35a077;--orange:#e88a00;--purple:#5560b0;--ink:#4f6367;--p:3px;--u:1px;--ub:2px;--ul:1px;--U:56.25px;--edition:#e6b3d9;--dark-edition:#9966cc;
 --px:polygon(0 calc(var(--p)*3),var(--p) calc(var(--p)*3),var(--p) var(--p),calc(var(--p)*3) var(--p),calc(var(--p)*3) 0,calc(100% - var(--p)*3) 0,calc(100% - var(--p)*3) var(--p),calc(100% - var(--p)) var(--p),calc(100% - var(--p)) calc(var(--p)*3),100% calc(var(--p)*3),100% calc(100% - var(--p)*3),calc(100% - var(--p)) calc(100% - var(--p)*3),calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - var(--p)*3) calc(100% - var(--p)),calc(100% - var(--p)*3) 100%,calc(var(--p)*3) 100%,calc(var(--p)*3) calc(100% - var(--p)),var(--p) calc(100% - var(--p)),var(--p) calc(100% - var(--p)*3),0 calc(100% - var(--p)*3))}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -76,6 +76,10 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 .pic img,.pic .o{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
 .pic .o{background-repeat:no-repeat;background-size:calc(var(--sw)*var(--s)) calc(var(--sh)*var(--s));background-position:calc(var(--sx)*-1*var(--s)) calc(var(--sy)*-1*var(--s))}
 .grid .pic.old .o:not(.sh){opacity:.38;filter:saturate(.5)}
+/* The title logo. Its icon is as wide as a card, like in Malverk's menu, and .ace is the card the game puts in front. */
+.pic.logo{--s:var(--ul)}.pic.logoicon{--s:calc(var(--u)*71/333)}.pic.logoicon img{image-rendering:auto}
+.ace{--s:calc(var(--ul)*.887);position:absolute;left:50%;top:50%;width:calc(142*var(--s));height:calc(190*var(--s));translate:-50% -50%}
+.grid.one,.edit.one,.cropper.one{grid-template-columns:minmax(0,1fr)}.cropper.one #crop{margin:auto}
 /* Wee Joker is drawn at 70%, so it can't stay on whole pixels. Some others only show their top part. */
 .pic.wee{--s:calc(var(--u)*.7);margin:calc(var(--h)*.3*var(--u)) auto}.pic.big.wee{--s:calc(var(--ub)*.7);margin-block:calc(var(--h)*.3*var(--ub))}
 .pic.wee img,.pic.wee .o{image-rendering:auto}.pic.wee .o{clip-path:inset(.6px)}

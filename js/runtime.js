@@ -1,6 +1,6 @@
 // The Lua file that goes into every texture mod. It hands the textures to Malverk when that's installed,
 // applies them itself when it isn't, and adds what Malverk has no option for: blind colours, movement,
-// and the locked and undiscovered cards in the collection.
+// the locked and undiscovered cards in the collection, and the title logo.
 (function (root) {
   root.PM_RUNTIME = String.raw`-- Makes this mod's textures work with or without Malverk.
 -- Made with Jimbo's Pack Factory
@@ -102,6 +102,64 @@ if not SMODS.PackMakerLocked then
     end
 end
 
+-- The title logo. The game makes a new one with its own picture every time the main menu opens, so it's changed
+-- right after that, and again when the player picks other packs. Shared by every mod, like the cards above.
+if not SMODS.PackMakerLogo then
+    local L = { textures = {} }
+    SMODS.PackMakerLogo = L
+
+    function L.show()
+        local logo, atlas = G.SPLASH_LOGO, G.ASSET_ATLAS[L.key or '']
+        if not logo then return end
+        if atlas then
+            logo.plain = logo.plain or logo.atlas
+        elseif logo.plain then
+            atlas, logo.plain = G.ASSET_ATLAS[logo.plain.name or ''] or logo.plain, nil
+        else
+            return
+        end
+        logo.atlas, logo.scale = atlas, { x = atlas.px, y = atlas.py }
+        logo:set_sprite_pos({ x = 0, y = 0 })
+    end
+
+    local main_menu = Game.main_menu
+    function Game:main_menu(...)
+        main_menu(self, ...)
+        L.show()
+    end
+
+    -- With Malverk: the highest pack with a logo wins.
+    function L.refresh()
+        L.key = nil
+        for _, name in ipairs(Malverk.config.selected) do
+            local pack, chosen = TexturePacks[name], Malverk.config.texture_configs[name] or {}
+            if name == 'default' then L.key = nil end
+            for _, key in ipairs(pack and pack.textures or {}) do
+                if chosen[key] and L.textures[key] then L.key = key end
+            end
+        end
+        L.show()
+    end
+
+    -- Malverk has no logos, so give it what it needs to list one in its menu.
+    function L.add(t)
+        AltTextures_Utils.default_atlas.Logo, AltTextures_Utils.loc_keys.Logo = 'balatro', 'pack_maker_logo'
+        Malverk.keys.Logo = { 'title_logo' }
+        function t.inject(self)
+            G.P_CENTER_POOLS.Logo = {}
+            AltTexture.inject(self)
+            G.P_CENTER_POOLS.Logo = nil
+        end
+        function t.process_loc_text(self)
+            AltTexture.process_loc_text(self)
+            G.localization.misc.dictionary.pack_maker_logo = 'Title Logo'
+        end
+        t = AltTexture(t)
+        L.textures[t.key] = t
+        return t
+    end
+end
+
 -- Blind colours and movement only apply while the card really shows this mod's art.
 local function finish()
     for _, t in ipairs(textures) do
@@ -149,8 +207,10 @@ if Malverk then
         update(...)
         finish()
         SMODS.PackMakerLocked.refresh()
+        SMODS.PackMakerLogo.refresh()
     end
     return function(t)
+        if t.set == 'Logo' then return SMODS.PackMakerLogo.add(t) end
         for _, key in ipairs(t.keys) do changed[key] = true end
         t = AltTexture(t)
         textures[#textures + 1], SMODS.PackMakerLocked.textures[t.key] = t, t
@@ -162,14 +222,14 @@ end
 
 -- Everything below is only used without Malverk.
 local PLACES = { Tag = 'P_TAGS', Blind = 'P_BLINDS', Stake = 'P_STAKES', Seal = 'shared_seals', Sticker = 'shared_stickers' }
-local SIZES = { Tag = 34, Blind = 34, Stake = 29 }
+local SIZES = { Tag = { 34, 34 }, Blind = { 34, 34 }, Stake = { 29, 29 }, Logo = { 333, 216 } }
 local packs, badges, by_key, seals = {}, {}, {}, {}
 mod.config.textures = mod.config.textures or {}
 local on = mod.config.textures
 
 local function sheet(key, path, size, frames)
     SMODS.Atlas({
-        key = key, prefix_config = { key = false }, path = path, px = size or 71, py = size or 95,
+        key = key, prefix_config = { key = false }, path = path, px = size and size[1] or 71, py = size and size[2] or 95,
         frames = frames, atlas_table = frames and 'ANIMATION_ATLAS' or 'ASSET_ATLAS',
     })
 end
@@ -208,6 +268,10 @@ local function words(card, set, key, new)
 end
 
 local function apply(t)
+    if t.set == 'Logo' then
+        SMODS.PackMakerLogo.key = t.key
+        return
+    end
     local atlas = (t.frames and G.ANIMATION_ATLAS or G.ASSET_ATLAS)[t.key]
     local columns, hovering, n = math.floor(atlas.image:getWidth() / atlas.px), {}, -1
     local function nth(i) return { x = i % columns, y = math.floor(i / columns) } end

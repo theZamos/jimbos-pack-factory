@@ -441,6 +441,9 @@
       ["perishable", "Perishable", 0, 2],
       ["rental", "Rental", 1, 2],
     ] },
+    { id: "Logo", label: "Title Logo", file: "balatro.png", w: 333, h: 216, cols: 1, rows: 1, cards: [
+      ["title_logo", "Title Logo", 0, 0],
+    ] },
   ];
   root.PM_TYPES = TYPES;
   if (typeof module !== "undefined") module.exports = TYPES;

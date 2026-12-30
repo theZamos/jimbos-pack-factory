@@ -22,6 +22,7 @@ empty outlines instead. Exported packs only contain original art where the artis
 ## What it supports
 
 - Jokers, Tarots, Planets, Spectrals, Vouchers, Booster Packs, Decks, Enhanced Cards, Playing Cards, Seals, Tags, Blinds, Stakes and Stickers
+- The title logo on the main menu
 - Whole sheets, one image per card, or home-made sheets with a mix of things on them, at 1x, 2x or both
 - Several packs in one mod, with a coloured Mods menu description and an icon
 - Playing card skins for any number of cards, with high contrast and other colour versions

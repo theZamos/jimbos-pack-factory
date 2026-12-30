@@ -31,7 +31,7 @@
   const more = (id, label, body, open) => `<details data-open="${id}" ${S.open[id] ?? open ? 'open' : ''}><summary>${label}</summary><div class="stack">${body}</div></details>`;
   const sizes = t => `${t.w} × ${t.h} or ${t.w * 2} × ${t.h * 2} pixels`;
   // What one thing of each type is called.
-  const NOUN = { Joker: 'Joker', Voucher: 'voucher', Booster: 'booster pack', Back: 'deck', Seal: 'seal', Skin: 'playing card', Tag: 'tag', Blind: 'blind', Stake: 'stake', Sticker: 'sticker' }, noun = t => NOUN[t] || 'card', cap = x => x[0].toUpperCase() + x.slice(1);
+  const NOUN = { Joker: 'Joker', Voucher: 'voucher', Booster: 'booster pack', Back: 'deck', Seal: 'seal', Skin: 'playing card', Tag: 'tag', Blind: 'blind', Stake: 'stake', Sticker: 'sticker', Logo: 'logo' }, noun = t => NOUN[t] || 'card', cap = x => x[0].toUpperCase() + x.slice(1);
   const sizeNote = k => { const z = PM.SHOWN[k]; return !z ? '' : z.size ? ' The game shows this card smaller than the others.' : ` The game only shows the top ${Math.round(z.top)} pixels (${Math.round(z.top * 2)} at 2x).`; };
   const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
@@ -80,6 +80,8 @@
     const t = PM.TYPE[type], has = PM.hasArt(type, c, key), i = PM.cardInfo(type, key), z = PM.SHOWN[key] || {};
     cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '');
     if (i.hidden) return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}">${has && c.art ? imgTag(c.art) : orig(type, i.x, i.y)}${has && c.soul ? hover(c.soul) : i.soul && !(has && c.nomark) ? orig('Enhanced', i.soul.x, i.soul.y, 'hov sh') + orig('Enhanced', i.soul.x, i.soul.y, 'hov') : ''}</span>`;
+    // The game puts a card in front of the logo, 1.32 card sizes on a logo 14.3 units wide.
+    if (type === 'Logo') return `<span class="pic logo ${cls} ${has || PF.game ? '' : 'none'}" style="--w:${t.w};--h:${t.h}">${has ? imgTag(c.art) : orig(type, i.x, i.y)}<span class="ace">${orig('Enhanced', 1, 0)}${orig('Skin', 12, 3)}</span></span>`;
     const gem = key !== 'c_soul' ? '' : c && c.soul ? hover(c.soul, 'gem') : orig('Seal', 0, 1, 'gem sh') + orig('Seal', 0, 1, 'gem');
     return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}${z.top ? `;--cut:${((1 - z.top / 95) * 100).toFixed(2)}%` : ''}">${type === 'Skin' ? orig('Enhanced', 1, 0) || '<span class="o face"></span>' : ''}${has ? imgTag(c.art) + (key === 'c_soul' ? '' : hover(c.soul, 'hov', c.move)) : orig(type, i.x, i.y, '', hc) + (i.soul ? orig(type, i.soul.x, i.soul.y, 'hov sh') + orig(type, i.soul.x, i.soul.y, 'hov') : '')}${gem}</span>`;
   };
@@ -88,7 +90,7 @@
     if (PM.isSkin(s)) { const l = PM.artKeys(s), k = ['S_A', 'H_K', 'S_K', 'D_K', 'C_K', 'H_Q', 'S_Q'].find(x => l.includes(x)) || l[l.length - 1]; return pic('Skin', k, s.cards[k], cls); }
     const L = PM.layoutOf(s, true), keys = PM.artKeys(s), k = keys.includes(s.iconKey) ? s.iconKey : keys[0], c = s.cards[k], t = PM.TYPE[s.type];
     const hov = L.soulKeys && L.soulKeys.includes(L.keys[0]) ? s.cards[L.keys[0]] : null;
-    return `<span class="pic ${cls}" style="--w:${t.w};--h:${t.h}">${imgTag(s.iconArt || c.art)}${hov ? hover(hov.soul, 'hov', hov.move) : ''}</span>`;
+    return `<span class="pic ${cls} ${s.type === 'Logo' ? 'logoicon' : ''}" style="--w:${t.w};--h:${t.h}">${imgTag(s.iconArt || c.art)}${hov ? hover(hov.soul, 'hov', hov.move) : ''}</span>`;
   };
   const packPic = p => iconPic(PM.iconSetOf(p) || PM.filled(p)[0]);
   const iconButton = (s, cls, arg) => `<button type="button" class="iconbtn" data-act="icon" data-arg="${arg || s.id}">${iconPic(s, cls)}<span class="btn small blue">Change icon</span></button>`;
@@ -97,6 +99,8 @@
   const fitPixels = () => {
     const d = window.devicePixelRatio || 1, r = document.documentElement.style;
     r.setProperty('--u', Math.max(1, Math.floor(d * 1.15)) / d + 'px'); r.setProperty('--ub', Math.max(1, Math.floor(d * 2 + .25)) / d + 'px');
+    // The logo is as wide as nine cards, so small screens get it at the largest whole size that fits, or at 1x.
+    const room = Math.min(1000, window.innerWidth - (window.innerWidth > 860 ? 272 : 72)); r.setProperty('--ul', Math.max(.5, Math.floor(d * Math.min(1.15, room / 666))) / d + 'px');
   };
 
   // Layout can leave a picture on a fraction of a pixel, which blurs it, so nudge each onto the screen's own pixels.
@@ -152,18 +156,18 @@
   const tabs = {
     cards: () => {
       const s = cur(), t = PM.TYPE[S.type], l = setsOf(S.type), count = type => setsOf(type).reduce((n, x) => n + PM.artKeys(x).length, 0);
-      const skin = S.type === 'Skin', mains = l.filter(x => !x.of), looks = s && skin ? l.filter(x => (x.of || x.id) === (s.of || s.id)) : [], filled = s && PM.artKeys(s).length;
+      const skin = S.type === 'Skin', logo = S.type === 'Logo', mains = l.filter(x => !x.of), looks = s && skin ? l.filter(x => (x.of || x.id) === (s.of || s.id)) : [], filled = s && PM.artKeys(s).length;
       const some = s && Object.values(s.cards).some(c => c.art || c.soul || c.sticker);
       return `<div class="cards"><div class="types" role="group" aria-label="Card types">${PM.TYPES.map(x => btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}</div>
       <div class="stack"><div class="row between"><h2>${t.label}</h2>${s && l.length === 1 && filled ? skin ? `<div class="row">${btn('variant', 'Add skin', 'small blue', s.id)}${btn('version', 'Add high contrast', 'small blue', s.id)}</div>` : btn('variant', 'Add variant', 'small blue', s.id) : ''}</div>
       ${skin ? skinHead(s, l, mains, looks) : ''}
       ${l.length > 1 && !skin ? `<div class="sets" role="group" aria-label="Variants">${l.map(x => btn('set', `${esc(x.name)} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add variant', 'small green', s.id)}</div>` : ''}
-      <div class="box well dropz" data-drop=""><div><h3>Drop art here</h3><p class="hint">${sheetHelp(t)}</p><p class="hint">Your own sheet layout works too, even with a mix of things on it. You can also drop art onto any ${noun(S.type)} below.</p></div>
-        <div class="row">${btn('pick', 'Choose files', 'green')}${PF.game ? saver('template', 'Save original sheet') : ''}${s && PM.artKeys(s).length ? saver('ownsheet', 'Save your sheet') : ''}</div></div>
-      ${S.pick ? `<div class="box midbox row between pickbar"><p>${S.pick.size ? plural(S.pick.size, noun(S.type)) + ' selected' : `Click the ${noun(S.type)}s you want to clear.`}</p><div class="row">${btn('pickall', 'Select all', 'small blue')}${btn('pickclear', 'Remove art', 'small', '', S.pick.size ? '' : 'disabled')}${btn('pickmode', 'Cancel', 'small grey')}</div></div>`
+      <div class="box well dropz" data-drop=""><div><h3>Drop art here</h3>${logo ? `<p class="hint">${sizes(t)}.</p><p class="hint">This replaces the logo on the main menu while your pack is on. The game puts a card in front of the middle, as shown below.</p>` : `<p class="hint">${sheetHelp(t)}</p><p class="hint">Your own sheet layout works too, even with a mix of things on it. You can also drop art onto any ${noun(S.type)} below.</p>`}</div>
+        <div class="row">${btn('pick', 'Choose files', 'green')}${PF.game ? saver('template', logo ? 'Save original' : 'Save original sheet') : ''}${s && PM.artKeys(s).length ? saver('ownsheet', logo ? 'Save yours' : 'Save your sheet') : ''}</div></div>
+      ${logo ? '' : S.pick ? `<div class="box midbox row between pickbar"><p>${S.pick.size ? plural(S.pick.size, noun(S.type)) + ' selected' : `Click the ${noun(S.type)}s you want to clear.`}</p><div class="row">${btn('pickall', 'Select all', 'small blue')}${btn('pickclear', 'Remove art', 'small', '', S.pick.size ? '' : 'disabled')}${btn('pickmode', 'Cancel', 'small grey')}</div></div>`
         : `<div class="row between"><label class="sr" for="find">Find a ${noun(S.type)}</label><input type="text" id="find" data-find placeholder="Find a ${noun(S.type)}" value="${esc(S.find)}" style="width:min(260px,100%)">
         <div class="row">${[['all', 'All'], ['done', 'Changed'], ['todo', 'Unchanged']].map(([k, x]) => btn('show', x, 'small ' + (S.show === k ? 'blue' : 'grey'), k, `aria-pressed="${S.show === k}"`)).join('')}${some ? btn('pickmode', 'Select several', 'small grey') : ''}</div></div>`}
-      <div class="grid" style="--w:${Math.max(48, t.w)}" data-live="grid">${live.grid()}</div></div></div>`;
+      <div class="grid ${logo ? 'one' : ''}" style="--w:${Math.max(48, t.w)}" data-live="grid">${live.grid()}</div></div></div>`;
     },
 
     variants: () => {
@@ -222,10 +226,10 @@
     code: () => PT.hiCode(code()) || 'Add a description first.', modid: () => esc(PM.idOf(bundle())),
     grid: () => {
       const s = cur(), find = S.find.trim().toLowerCase(), pick = S.pick;
-      const l = PM.TYPE[S.type].cards.filter(([k, n]) => { const c = s && s.cards[k]; if (pick) return c && (c.art || c.soul || c.sticker); return (!find || n.toLowerCase().includes(find) || k.includes(find) || (c && (c.name || '').toLowerCase().includes(find))) && (S.show === 'all' || (S.show === 'done') === !!c); });
+      const l = PM.TYPE[S.type].cards.filter(([k, n]) => { const c = s && s.cards[k]; if (S.type === 'Logo') return true; if (pick) return c && (c.art || c.soul || c.sticker); return (!find || n.toLowerCase().includes(find) || k.includes(find) || (c && (c.name || '').toLowerCase().includes(find))) && (S.show === 'all' || (S.show === 'done') === !!c); });
       return l.map(([k, n]) => { const c = s && s.cards[k]; return `<button type="button" class="slot ${pick && pick.has(k) ? 'picked' : ''}" data-act="${pick ? 'picktoggle' : 'edit'}" data-arg="${pick ? k : (s ? s.id : '') + '|' + k}" data-drop="${k}" ${pick ? `aria-pressed="${pick.has(k)}"` : ''}>${pic(S.type, k, c, '', s && s.hc)}<span>${esc(c && c.name || n)}</span>${c && !PM.hasArt(S.type, c, k) && PM.hasText(c) ? '<small>Text only</small>' : ''}</button>`; }).join('') || `<div class="stack nothing"><p>${S.find.trim() || S.pick ? 'Nothing matches.' : S.show === 'done' ? `You haven't changed any ${noun(S.type)}s here yet.` : `You've changed every ${noun(S.type)}.`}</p>${S.show !== 'all' && !S.pick ? `<div>${btn('show', 'Show all', 'small blue', 'all')}</div>` : ''}</div>`;
     },
-    card: () => { const d = S.dialog, c = dcard(); return `${pic(d.type, d.key, c, 'big', dset() && dset().hc)}${d.type === 'Skin' || PM.cardInfo(d.type, d.key).hidden ? '' : cardTip(d.type, d.key, c)}`; }
+    card: () => { const d = S.dialog, c = dcard(); return `${pic(d.type, d.key, c, 'big', dset() && dset().hc)}${['Skin', 'Logo'].includes(d.type) || PM.cardInfo(d.type, d.key).hidden ? '' : cardTip(d.type, d.key, c)}`; }
   };
 
   // ---- Dialogs ---------------------------------------------------------
@@ -240,8 +244,8 @@
       const n = t.cards.findIndex(x => x[0] === d.key), raw = (c.text || '').trim() ? c.text : o ? o.text : '';
       const words = ren ? field('d-text', 'data-card="text"', 'Description', raw, PT.render(raw, o || {}), codeHint(d.type, d.key)) + ((c.text || '').trim() ? `<div>${btn('textx', 'Use the original description', 'small grey')}</div>` : '') : '';
       const badges = bad ? `<div class="row top"><label class="f" for="d-badge" style="flex:1"><span>Badge</span><input type="text" id="d-badge" data-card="badge" value="${esc(c.badge)}" placeholder="${esc(o.badge)}" autocomplete="off"></label><label class="f" for="d-badgec"><span>Colour</span><input type="color" id="d-badgec" data-cardhex="badgeColour" value="#${PM.hex(c.badgeColour || o.badgeColour, '5f7377')}"></label></div>` : '';
-      return `<div class="stack">${head(esc(i.name))}<div class="edit"><div class="show" data-live="card">${live.card()}</div><div class="stack">
-        ${art('art', cap(noun(d.type)) + ' art', `${sizes(t)}.${d.type === 'Blind' ? ' For animation, put the frames side by side.' : ''}${sizeNote(d.key)}`)}
+      return `<div class="stack">${head(esc(i.name))}<div class="edit ${d.type === 'Logo' ? 'one' : ''}"><div class="show" data-live="card">${live.card()}</div><div class="stack">
+        ${art('art', cap(noun(d.type)) + ' art', `${sizes(t)}.${d.type === 'Blind' ? ' For animation, put the frames side by side.' : d.type === 'Logo' ? ' The game puts a card in front of the middle.' : ''}${sizeNote(d.key)}`)}
         ${PM.canSoul(d.type, d.key) && !layer ? `<div>${btn('addlayer', 'Add hovering layer', 'small blue')}</div>` : ''}${layer ? i.hidden ? art('soul', 'Question mark', 'Floats above the card. Add your own, or leave it to keep the original.') + (c.art && !c.soul ? toggle('nomark', '', c.nomark, 'Hide the question mark') : '') : art('soul', 'Hovering layer', `Floats above the ${noun(d.type)}, like the Legendary Jokers. It works without any other art too.`) : ''}
         ${i.hidden ? `<p class="hint">${i.hidden === 'locked' ? `Shown for every ${noun(d.type)} the player hasn't unlocked yet.` : d.type === 'Joker' ? 'Shown in the collection for every Joker and edition the player hasn\'t found yet.' : `Shown in the collection for every ${['Tarot', 'Planet', 'Spectral'].includes(d.type) ? d.type + ' card' : noun(d.type)} the player hasn't found yet.`}</p>` : ''}
         ${d.type === 'Stake' ? art('sticker', 'Joker sticker', 'Shown on Jokers that won at this stake. 71 × 95 or 142 × 190 pixels.') : ''}
@@ -249,7 +253,7 @@
         ${ren ? `<label class="f" for="d-name"><span>Name</span><input type="text" id="d-name" data-card="name" value="${esc(c.name)}" placeholder="${esc((o && o.name) || i.name)}" autocomplete="off"></label>` : ''}
         ${words ? more('words', bad ? 'Change the description or badge' : 'Change the description', words + badges, !!((c.text || '').trim() || (c.badge || '').trim() || c.badgeColour)) : ''}
         <p class="hint" data-live="textnote">${live.textnote()}</p>
-        <div class="row between"><div class="row">${btn('step', 'Previous', 'small blue', -1, n ? '' : 'disabled')}${btn('step', 'Next', 'small blue', 1, n < t.cards.length - 1 ? '' : 'disabled')}</div><div class="row">${dset() && dset().cards[d.key] ? btn('clearcard', 'Reset card', 'small') : ''}</div></div>
+        <div class="row between"><div class="row">${t.cards.length > 1 ? btn('step', 'Previous', 'small blue', -1, n ? '' : 'disabled') + btn('step', 'Next', 'small blue', 1, n < t.cards.length - 1 ? '' : 'disabled') : ''}</div><div class="row">${dset() && dset().cards[d.key] ? btn('clearcard', `Reset ${d.type === 'Logo' ? 'logo' : 'card'}`, 'small') : ''}</div></div>
       </div></div></div>`;
     },
     sheet: () => {
@@ -276,7 +280,7 @@
     crop: () => {
       const d = S.dialog, t = d.choose && PM.TYPE[d.choose];
       return `<div class="stack">${head('This image is the wrong size', 'Cancel')}<p>${esc(d.name)} is ${d.c.width} × ${d.c.height}. ${esc(d.what)} needs ${sizes(d)}. Drag the image and change its size until it fits.</p>
-        <div class="cropper"><canvas id="crop" tabindex="0" role="img" aria-label="Image position. Drag it, or use the arrow keys to move it one pixel."></canvas>
+        <div class="cropper ${d.w > 200 ? 'one' : ''}"><canvas id="crop" tabindex="0" role="img" aria-label="Image position. Drag it, or use the arrow keys to move it one pixel."></canvas>
         <div class="stack">${t ? `<label class="f" for="cropkey"><span>Which ${noun(d.choose)} is it?</span><select id="cropkey" data-cropkey><option value="">Choose a ${noun(d.choose)}</option>${t.cards.map(([k, n]) => `<option value="${k}" ${d.key === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
           <div class="row">${btn('cropset', 'Fit inside', 'small blue', 'fit')}${btn('cropset', 'Fill', 'small blue', 'fill')}${btn('cropset', 'Original size', 'small blue', '1')}${btn('cropset', 'Double size', 'small blue', '2')}${btn('cropset', 'Centre', 'small grey', 'mid')}</div>
           <label class="f" for="zoom"><span>Size <span id="zoomv"></span></span><input type="range" id="zoom" data-zoom min="-100" max="100" step="1"></label>
@@ -289,7 +293,7 @@
       return `<div class="stack">${head(d.pack || !s.group ? 'Pack icon' : 'Icon for ' + esc(s.name))}<p class="hint">This picture stands for your pack in the Textures menu${P.dynamicIcon && s.group ? ' while this variant is on' : ''}.</p>
         ${d.pack && types.length > 1 ? `<div class="sets">${types.map(t => btn('icontype', PM.TYPE[t].label, 'small', t, t === s.type ? 'aria-current="true"' : '')).join('')}</div>` : ''}
         <div class="row">${btn('iconart', s.iconArt ? 'Replace custom picture' : 'Use a custom picture', 'green')}${s.iconArt ? btn('iconartx', 'Remove custom picture', '') : ''}<span class="hint">${sizes(PM.TYPE[s.type])}</span></div>
-        ${s.iconArt ? iconPic(s) : `<h3>Or pick from your art</h3><div class="grid" style="--w:${Math.max(48, PM.TYPE[s.type].w)}">${keys.map(k => `<button type="button" class="slot ${key === k ? 'picked' : ''}" data-act="iconkey" data-arg="${k}" aria-pressed="${key === k}">${pic(s.type, k, s.cards[k])}<span>${esc(PM.cardInfo(s.type, k).name)}</span></button>`).join('')}</div>`}</div>`;
+        ${s.iconArt ? iconPic(s) : `<h3>Or pick from your art</h3><div class="grid ${s.type === 'Logo' ? 'one' : ''}" style="--w:${Math.max(48, PM.TYPE[s.type].w)}">${keys.map(k => `<button type="button" class="slot ${key === k ? 'picked' : ''}" data-act="iconkey" data-arg="${k}" aria-pressed="${key === k}">${pic(s.type, k, s.cards[k])}<span>${esc(PM.cardInfo(s.type, k).name)}</span></button>`).join('')}</div>`}</div>`;
     },
     confirm: () => `<div class="stack"><h2 id="dlg-title">${esc(S.dialog.title)}</h2><p>${esc(S.dialog.text)}</p><div class="row">${btn('yes', esc(S.dialog.yes), '')}${btn('close', 'Cancel', 'grey')}</div></div>`
   };
@@ -315,7 +319,7 @@
   const cropZoom = (d, k) => { k = Math.max(d.base / 16, Math.min(d.base * 16, k)); const cx = d.w, cy = d.h; d.x = cx - (cx - d.x) * k / d.k; d.y = cy - (cy - d.y) * k / d.k; d.k = k; drawCrop(); };
   function drawCrop() {
     const d = S.dialog, e = $('#crop'); if (!e || !d || d.kind !== 'crop') return;
-    const m = d.w < 71 ? 16 : 26, W = d.w * 2, H = d.h * 2; e.width = W + m * 2; e.height = H + m * 2; e.style.width = `calc(${e.width * (d.w < 71 ? 2 : 1)} * var(--ub))`;
+    const m = d.w < 71 ? 16 : 26, W = d.w * 2, H = d.h * 2; e.width = W + m * 2; e.height = H + m * 2; e.style.width = `calc(${e.width * (d.w < 71 ? 2 : 1)} * var(${d.w > 200 ? '--ul' : '--ub'}))`;
     const g = e.getContext('2d'); for (let y = 0; y < e.height; y += 8) for (let x = 0; x < e.width; x += 8) { g.fillStyle = (x + y) / 8 % 2 ? '#2a383b' : '#223033'; g.fillRect(x, y, 8, 8); }
     g.imageSmoothingEnabled = d.smooth; g.imageSmoothingQuality = 'high'; g.drawImage(d.c, m + d.x, m + d.y, d.c.width * d.k, d.c.height * d.k);
     g.fillStyle = '#0b1416b0'; g.fillRect(0, 0, e.width, m); g.fillRect(0, m + H, e.width, m); g.fillRect(0, m, m, H); g.fillRect(m + W, m, m, H);
@@ -515,6 +519,7 @@
       const type = S.dialog && S.dialog.type || S.type, t = field === 'art' || field === 'soul' ? PM.TYPE[type] : size(field);
       const imgs = []; for (const f of files) if (/^image\//.test(f.type) || /\.(png|webp|gif|jpe?g|bmp)$/i.test(f.name)) imgs.push({ name: f.name, c: await PF.fromFile(f) });
       if (!imgs.length) return toast('Those aren\'t images. PNG files work best.', true);
+      if (type === 'Logo') target = target || PM.TYPE.Logo.cards[0][0];
 
       if (target) {
         const jobs = imgs.slice(0, 2).map(i => ({ ...i, r: single(i.c, t, type, field) }));
@@ -525,11 +530,11 @@
         if (jobs.length === 1 && j.r && j.r.soul) return openPieces(j.c, j.r.scale, target, to);
         if (!j.r && field === 'art' && !S.dialog) {
           const sh = findSheet(j.c); if (sh) return openSheet([{ c: j.c, scale: sh.scale }], sh.file);
-          const s = sheetScale(j.c); if (s) return openPieces(j.c, s, target, to);
+          const s = type === 'Logo' ? 0 : sheetScale(j.c); if (s) return openPieces(j.c, s, target, to);
         }
         if (!j.r && cut && S.dialog) { const s = sheetScale(j.c); if (s) return openPieces(j.c, s, target, to); }
         const d = S.dialog, add = (r, more) => { const s = d && byId(d.set) || ensure(type); if (d) d.set = s.id; put(s, target, field, r.art, more); if (r.soul) put(s, target, 'soul', r.soul, more); };
-        if (!j.r) return openCrop(j, t, { art: PM.cardInfo(type, target).name, soul: 'A hovering layer', sticker: 'A sticker' }[field], c => commit(() => add({ art: PF.art(c, 2) }, keep)), { sheet: field === 'art' && !S.dialog || cut, to });
+        if (!j.r) return openCrop(j, t, { art: PM.cardInfo(type, target).name, soul: 'A hovering layer', sticker: 'A sticker' }[field], c => commit(() => add({ art: PF.art(c, 2) }, keep)), { sheet: type !== 'Logo' && (field === 'art' && !S.dialog || cut), to });
         commit(() => jobs.forEach((x, n) => add(x.r, keep || n > 0)));
         if (j.r.soul && PM.canSoul(type, target)) toast('The second half was added as a hovering layer.');
         return;
