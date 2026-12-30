@@ -1,7 +1,9 @@
 // The interface. Every change goes through commit(), which handles undo and autosave.
 (function () {
   const $ = s => document.querySelector(s), esc = PT.esc;
-  const TABS = [['cards', 'Cards'], ['variants', 'Variants'], ['info', 'Pack info'], ['mod', 'Make a mod']];
+  const TABS = [['cards', 'Textures'], ['variants', 'Variants'], ['info', 'Pack info'], ['mod', 'Make a mod']];
+  // Playing cards come first in lists. The order in PM.TYPES also decides how files are recognised, so it stays as it is.
+  const TYPE_LIST = [PM.TYPE.Skin, ...PM.TYPES.filter(t => t.id !== 'Skin')];
   // D is everything saved in this browser. P is the pack being edited and M the mod on the last tab.
   let D = { packs: [PM.newPack()], mods: [], pack: '', mod: '' }, P, M, undo = [], redo = [];
   const bind = () => { if (!D.packs.length) D.packs.push(PM.newPack()); P = D.packs.find(p => p.id === D.pack) || D.packs[0]; D.pack = P.id; M = D.mods.find(m => m.id === D.mod) || D.mods.find(m => m.packs.some(x => x.id === P.id)) || null; D.mod = M ? M.id : ''; };
@@ -138,7 +140,7 @@
 
   // ---- Tabs ------------------------------------------------------------
   const input = (path, label, ph = '', o = M, pre = 'mod:') => `<label class="f" for="f-${path}"><span>${label}</span><input type="text" id="f-${path}" data-bind="${pre}${path}" value="${esc(o[path])}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
-  const empty = (h, p) => `<div class="stack" style="justify-items:center;text-align:center;padding:60px 0"><h2>${h}</h2><p>${p}</p>${btn('tab', 'Go to Cards', 'green', 'cards')}</div>`;
+  const empty = (h, p) => `<div class="stack" style="justify-items:center;text-align:center;padding:60px 0"><h2>${h}</h2><p>${p}</p>${btn('tab', 'Go to Textures', 'green', 'cards')}</div>`;
 
   const strip = () => `<div class="row between nowbar"><p>Editing <b data-live="packname">${live.packname()}</b></p>${btn('library', 'My packs', 'small blue')}</div>`;
   const sheetHelp = t => { const w = t.w * t.cols, h = t.h * t.rows, n = noun(t.id); return `Whole sheet: ${w} × ${h} or ${w * 2} × ${h * 2} pixels.<br>${t.id === 'Blind' ? 'One frame of a blind' : 'One ' + n}: ${sizes(t)}.${t.id === 'Blind' ? ' For animation, put the frames side by side.' : ''}`; };
@@ -158,7 +160,7 @@
       const s = cur(), t = PM.TYPE[S.type], l = setsOf(S.type), count = type => setsOf(type).reduce((n, x) => n + PM.artKeys(x).length, 0);
       const skin = S.type === 'Skin', logo = S.type === 'Logo', mains = l.filter(x => !x.of), looks = s && skin ? l.filter(x => (x.of || x.id) === (s.of || s.id)) : [], filled = s && PM.artKeys(s).length;
       const some = s && Object.values(s.cards).some(c => c.art || c.soul || c.sticker);
-      return `<div class="cards"><div class="types" role="group" aria-label="Card types">${PM.TYPES.map(x => btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}</div>
+      return `<div class="cards"><div class="types" role="group" aria-label="Card types">${TYPE_LIST.map(x => btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}</div>
       <div class="stack"><div class="row between"><h2>${t.label}</h2>${s && l.length === 1 && filled ? skin ? `<div class="row">${btn('variant', 'Add skin', 'small blue', s.id)}${btn('version', 'Add high contrast', 'small blue', s.id)}</div>` : btn('variant', 'Add variant', 'small blue', s.id) : ''}</div>
       ${skin ? skinHead(s, l, mains, looks) : ''}
       ${l.length > 1 && !skin ? `<div class="sets" role="group" aria-label="Variants">${l.map(x => btn('set', `${esc(x.name)} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add variant', 'small green', s.id)}</div>` : ''}
@@ -261,7 +263,7 @@
       return `<div class="stack">${head('Add a sheet', 'Cancel')}<div class="two"><img class="sheetpic" src="${d.url}" alt="The sheet you added"><div class="stack"><p>This matches Balatro's own layout at ${d.imgs.length > 1 ? '1x and 2x' : d.imgs[0].scale + 'x'}. What should it change?</p>
         <div>${d.parts.map((x, i) => toggle('part', i, x.on, esc(x.label))).join('')}</div>
         ${PF.game ? toggle('skip', '', d.skip, 'Skip cards that match the original') : '<p class="hint">Empty spaces are skipped.</p>'}
-        ${d.parts.some(x => x.type && setsOf(x.type).some(s => PM.artKeys(s).length)) ? `<h3>You already have art for these</h3><div role="radiogroup">${[['replace', 'Replace it'], ['other', `Keep it, and use this as the ${d.imgs[0].scale}x version`], ['new', d.file === '8BitDeck.png' ? 'Add this as a new skin' : 'Add this as a new variant']].map(([k, l]) => toggle('mode', k, d.mode === k, l, 'radio')).join('')}</div>` : ''}
+        ${d.parts.some(x => { const s = x.type && (setsOf(x.type).find(y => y.id === S.set) || setsOf(x.type)[0]); return s && PM.artKeys(s).length; }) ? `<h3>You already have art for these</h3><div role="radiogroup">${[['replace', 'Replace it'], ['other', `Keep it, and use this as the ${d.imgs[0].scale}x version`], ['new', d.file === '8BitDeck.png' ? 'Add this as a new skin' : 'Add this as a new variant']].map(([k, l]) => toggle('mode', k, d.mode === k, l, 'radio')).join('')}</div>` : ''}
         ${btn('sheetgo', 'Add cards', 'green', '', d.parts.some(x => x.on) ? '' : 'disabled')}<p class="hint">Not laid out like the original?</p><div>${btn('ownlayout', 'Choose what each picture is', 'small blue')}</div></div></div></div>`;
     },
     pieces: () => {
@@ -270,7 +272,7 @@
       const second = (p, i) => p.type === '+soul' ? hoverable(d, i).map(q => { const v = q.type + ':' + q.key; return opt(v, 'Over ' + PM.cardInfo(q.type, q.key).name, v === p.key); }).join('') || opt('', 'Needs a card on this sheet', true) : PM.TYPE[p.type === '+sticker' ? 'Stake' : p.type].cards.map(([k, l]) => opt(k, l, k === p.key)).join('');
       return `<div class="stack">${head('What is each picture?', 'Cancel')}<p>Pick a type for each picture, then the exact one. The pictures after it follow on, until you change them. Click an empty spot on the sheet to add a picture that was missed, or drag a frame to move it.${d.cells.some(p => p.type === '+soul') ? ' A hovering layer sits on its card exactly as it sits in its frame.' : ''}</p>
         <div class="cutter"><div class="stack sheetside"><canvas id="cut" tabindex="0" role="img" aria-label="Your sheet with a frame around each picture. Use the arrow keys to move the chosen frame."></canvas><div class="row">${btn('addpiece', 'Add a picture', 'small blue')}${btn('flip', `Read it as ${3 - d.scale}x instead`, 'small grey')}</div></div>
-        <div class="pieces">${d.cells.map((p, i) => `<div class="piece ${i === d.at ? 'at' : ''}" data-piece="${i}"><canvas data-cell="${i}"></canvas><div class="stack"><span>Picture ${i + 1}</span><label class="sr" for="pt-${i}">Type of picture ${i + 1}</label><select id="pt-${i}" data-ptype="${i}">${opt('', 'Skip', !p.type)}${opt('+soul', 'Hovering layer', p.type === '+soul')}${PM.TYPES.map(t => opt(t.id, t.label, t.id === p.type)).join('')}${opt('+sticker', 'Stake stickers for Jokers', p.type === '+sticker')}</select>
+        <div class="pieces">${d.cells.map((p, i) => `<div class="piece ${i === d.at ? 'at' : ''}" data-piece="${i}"><canvas data-cell="${i}"></canvas><div class="stack"><span>Picture ${i + 1}</span><label class="sr" for="pt-${i}">Type of picture ${i + 1}</label><select id="pt-${i}" data-ptype="${i}">${opt('', 'Skip', !p.type)}${opt('+soul', 'Hovering layer', p.type === '+soul')}${TYPE_LIST.map(t => opt(t.id, t.label, t.id === p.type)).join('')}${opt('+sticker', 'Stake stickers for Jokers', p.type === '+sticker')}</select>
           ${p.type ? `<label class="sr" for="pk-${i}">Which one is picture ${i + 1}</label><select id="pk-${i}" data-pkey="${i}">${second(p, i)}</select>` : ''}${used[p.type + p.key] > 1 ? '<small>Chosen twice. The last one is used.</small>' : ''}</div></div>`).join('') || '<p>No pictures found yet. Click the sheet to add one.</p>'}</div></div>
         ${btn('piecesgo', `Add ${plural(n, 'picture')}`, 'green', '', n ? '' : 'disabled')}</div>`;
     },
