@@ -135,7 +135,7 @@
   // The set whose picture represents the pack.
   function iconSetOf(p) {
     const u = usable(p);
-    const chosen = u.find(s => s.id === p.iconSet) || u.find(s => s.type !== 'Sticker') || u[0];
+    const chosen = u.find(s => s.id === p.iconSet) || u.find(s => !['Sticker', 'Logo'].includes(s.type)) || u[0];
     if (!chosen || !p.dynamicIcon || !chosen.group) return chosen;
     return u.find(s => s.group === chosen.group && startsOn(p, s)) || chosen;
   }
@@ -200,7 +200,7 @@
     }
 
     const all = t.cards.map(c => c[0]).filter(k => k !== 'c_base' && !info(k).hidden);
-    const full = all.every(k => keys.includes(k)) && all.every(k => !!soulArt(k) === !!info(k).soul) && !['Sticker', 'Stake'].includes(t.id);
+    const full = all.every(k => keys.includes(k)) && all.every(k => !!soulArt(k) === !!info(k).soul) && !['Sticker', 'Stake', 'Logo'].includes(t.id);
     const base = keys.includes('c_base');
     // Wee Joker shares Joker's spot on the vanilla sheet, so different art needs a compact sheet.
     const spots = {};
@@ -337,6 +337,7 @@
     for (const s of order) {
       const L = layoutOf(s, isIconVariant(p, s)), k = names[s.id], a = [];
       a.push(`    key = ${q(k)},`, `    set = ${q(s.type)},`, `    path = ${q(k + '.png')},`);
+      if (s.type === 'Logo') a.push(`    px = ${L.w},`, `    py = ${L.h},`);
       if (L.frames) a.push(`    frames = ${L.frames},`);
       if (L.original) a.push('    original_sheet = true,');
       if (L.keys) a.push(`    keys = ${listOf(L.keys, '    ')},`);
