@@ -381,7 +381,7 @@
   });
   // Every mod ends its description with where it was made. It's added on export, never to the artist's own text, so
   // opening a mod here again and downloading it doesn't add it twice.
-  const SITE = 'thezamos.github.io/jimbos-pack-factory';
+  const SITE = 'jimbospackfactory.com';
   const modDesc = b => `${lines(modText(b).trim() ? modText(b) : 'A texture pack.').join('\n')}\n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
   function buildLoc(b) {
     return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(modName(b))},\n                text = {\n${lines(modDesc(b)).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
