@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jimbo's Pack Factory: Make Balatro texture packs without code</title>
+<meta name="description" content="Make Balatro texture packs without code. Drop in your art, set up variants, and download a mod that's ready to install. Works with or without Malverk.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Jimbo's Pack Factory">
+<meta property="og:description" content="Make Balatro texture packs without code. Drop in your art, set up variants, and download a mod that's ready to install. Works with or without Malverk.">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#374244">
+<link rel="icon" href="data:,">
+<link rel="preload" href="fonts/m6x11plus.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div id="app">
+  <header>
+    <div><h1>Jimbo's Pack Factory</h1><p class="tagline">Make Balatro texture packs without code</p></div>
+    <div id="tools" role="toolbar" aria-label="Project"></div>
+  </header>
+  <nav id="tabs" aria-label="Steps"></nav>
+  <main id="main" class="box out" tabindex="-1"></main>
+  <footer>Unofficial fan tool. Balatro and its original art are by LocalThunk, Malverk is by Eremel_, and the m6x11 font is by Daniel Linssen. Your art stays on your computer.</footer>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-title"><div class="box out" id="dlg-body"></div></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<input type="file" id="picker" hidden>
+<noscript>This tool needs JavaScript.</noscript>
+<script src="js/data.js"></script>
+<script src="js/text.js"></script>
+<script src="js/richtext.js"></script>
+<script src="js/runtime.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/files.js"></script>
+<script src="js/background.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

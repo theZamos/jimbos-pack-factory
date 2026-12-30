@@ -1,0 +1,57 @@
+# Jimbo's Pack Factory
+
+A website for making Balatro texture packs without writing code.
+Drop in art, name your variants, and download a mod that is ready to install. Packs save in the browser, and a mod can hold
+one pack or several.
+
+Exported mods need Lovely and Steamodded. [Malverk](https://github.com/Eremel/Malverk) is optional: with it, players switch and order
+packs under **Options → Textures**. Without it, the art shows right away and variants are switched in the mod's own **Config** tab.
+Card skins never need Malverk. Players pick them under **Options → Customize Deck**.
+
+## Hosting
+
+It is a plain static site: no build step, no server, no accounts. Put this folder in a GitHub repository, then turn on
+**Settings → Pages → Deploy from a branch**. Opening `index.html` through any web server works too.
+
+Everything happens in the visitor's browser. Art is never uploaded.
+
+The `game/` folder holds Balatro's original 2x sheets, so people can see the cards they are replacing. That art belongs to
+LocalThunk and is not covered by any licence here. If it ever has to go, delete the folder: the site keeps working and shows
+empty outlines instead. Exported packs only contain original art where the artist chose to use it, or under a changed Soul gem.
+
+## What it supports
+
+- Jokers, Tarots, Planets, Spectrals, Vouchers, Booster Packs, Decks, Enhanced Cards, Playing Cards, Seals, Tags, Blinds, Stakes and Stickers
+- Whole sheets, one image per card, or home-made sheets with a mix of things on them, at 1x, 2x or both
+- Several packs in one mod, with a coloured Mods menu description and an icon
+- Playing card skins for any number of cards, with high contrast and other colour versions
+- Hovering layers on any card, with or without art under them, and a choice of movements
+- Blind colours
+- Locked and undiscovered cards, vouchers, booster packs, decks, tags and blinds, as shown in the collection. The floating question mark can be replaced or hidden
+- Saving any card or whole sheet, yours or the original, at 1x or 2x
+- A crop screen for images that are the wrong size
+- Variants, and pack icons that follow the player's choice
+- New names and descriptions, custom badges
+- Balatro's text colours and effects. Underline, strikethrough, outline and custom colours need a recent Steamodded
+
+Not yet: cards added by other mods, and importing packs made elsewhere.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `js/data.js` | Every card: its key, name and place on the game's sheet. Add new cards here. |
+| `js/text.js` | The original names, descriptions, numbers and badges, recorded from the game's own code. |
+| `js/richtext.js` | Balatro's text codes: drawing them like the game, and editing them. |
+| `js/engine.js` | Turns a project into `main.lua` and the mod's `.json`, and finds problems. Also runs in Node. |
+| `js/runtime.js` | The `textures.lua` that goes into every texture mod. It makes the art work with or without Malverk. |
+| `js/files.js` | Images, sheets, zips and saving. |
+| `js/app.js` | The interface. |
+| `js/background.js` | The swirling background, adapted from the game's title screen. |
+
+An exported zip contains `pack-maker.project`, so the zip itself can be reopened and edited. Each pack keeps the key it got when
+it joined the mod (`pack`, `pack_2`, ...), so adding or removing others doesn't reset players' settings.
+
+## Credits
+
+Unofficial fan tool. Balatro and its original art are by LocalThunk, Malverk is by Eremel_, and the m6x11 font is by Daniel Linssen.

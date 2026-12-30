@@ -1,0 +1,761 @@
+// The interface. Every change goes through commit(), which handles undo and autosave.
+(function () {
+  const $ = s => document.querySelector(s), esc = PT.esc;
+  const TABS = [['cards', 'Cards'], ['variants', 'Variants'], ['info', 'Pack info'], ['mod', 'Make a mod']];
+  // D is everything saved in this browser. P is the pack being edited and M the mod on the last tab.
+  let D = { packs: [PM.newPack()], mods: [], pack: '', mod: '' }, P, M, undo = [], redo = [];
+  const bind = () => { if (!D.packs.length) D.packs.push(PM.newPack()); P = D.packs.find(p => p.id === D.pack) || D.packs[0]; D.pack = P.id; M = D.mods.find(m => m.id === D.mod) || D.mods.find(m => m.packs.some(x => x.id === P.id)) || null; D.mod = M ? M.id : ''; };
+  bind();
+  const S = { tab: 'cards', type: 'Joker', set: '', show: 'all', find: '', on: null, dialog: null, queue: [], code: 'main.lua', edit: '', pick: null, open: {} };
+
+  // Strings are shared between copies, so undo steps stay cheap even with lots of art.
+  const clone = o => Array.isArray(o) ? o.map(clone) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, clone(v)])) : o;
+  let saveT, stored = []; const dirty = new Set();
+  const save = all => {
+    (all ? D.packs : [P]).forEach(p => dirty.add(p.id)); clearTimeout(saveT);
+    saveT = setTimeout(async () => {
+      const ids = D.packs.map(p => p.id), put = [['state', { v: 2, ids, mods: D.mods, pack: D.pack, mod: D.mod }], ...D.packs.filter(p => dirty.has(p.id)).map(p => ['pack:' + p.id, p])], del = stored.filter(x => !ids.includes(x)).map(x => 'pack:' + x);
+      dirty.clear(); try { await PF.saveAll(put, del); stored = ids; } catch { toast('This browser won\'t autosave. Use "Save file" under My packs to keep your work.', true); }
+    }, 400);
+  };
+  const mark = () => { undo.push(clone(D)); if (undo.length > 60) undo.shift(); redo = []; };
+  const commit = (f, all) => { mark(); const r = f(); bind(); PM.normalise(P); S.on = null; save(all); render(); return r; };
+  const step = (from, to) => { if (!from.length) return; to.push(D); D = from.pop(); bind(); S.on = null; S.pick = null; S.edit = ''; save(true); render(); };
+  const bundle = (m = M) => PM.bundle(m, D.packs);
+  const modOf = p => M && M.packs.some(x => x.id === p.id) ? M : D.mods.find(m => m.packs.some(x => x.id === p.id));
+  const toast = (msg, bad) => { const d = document.createElement('div'); d.textContent = msg; if (bad) d.className = 'bad'; $('#toasts').append(d); setTimeout(() => d.remove(), Math.max(4200, msg.length * 75)); };
+  const btn = (act, label, cls = '', arg = '', extra = '') => `<button type="button" class="btn ${cls}" data-act="${act}" data-arg="${esc(arg)}" ${extra}>${label}</button>`;
+  // A 1x and a 2x button for saving a picture.
+  const saver = (act, label, arg = '') => `<div class="saver" role="group" aria-label="${label}"><span>${label}</span>${[1, 2].map(n => btn(act, n + 'x', 'small grey', n + '|' + arg, `aria-label="${label} at ${n}x"`)).join('')}</div>`;
+  const toggle = (act, arg, on, label, role = 'checkbox') => `<button type="button" class="tog" role="${role}" aria-checked="${!!on}" data-act="${act}" data-arg="${esc(arg)}"><i></i><span>${label}</span></button>`;
+  const more = (id, label, body, open) => `<details data-open="${id}" ${S.open[id] ?? open ? 'open' : ''}><summary>${label}</summary><div class="stack">${body}</div></details>`;
+  const sizes = t => `${t.w} × ${t.h} or ${t.w * 2} × ${t.h * 2} pixels`;
+  // What one thing of each type is called.
+  const NOUN = { Joker: 'Joker', Voucher: 'voucher', Booster: 'booster pack', Back: 'deck', Seal: 'seal', Skin: 'playing card', Tag: 'tag', Blind: 'blind', Stake: 'stake', Sticker: 'sticker' }, noun = t => NOUN[t] || 'card', cap = x => x[0].toUpperCase() + x.slice(1);
+  const sizeNote = k => { const z = PM.SHOWN[k]; return !z ? '' : z.size ? ' The game shows this card smaller than the others.' : ` The game only shows the top ${Math.round(z.top)} pixels (${Math.round(z.top * 2)} at 2x).`; };
+  const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
+
+  // ---- Text, drawn the way the game draws it ---------------------------
+  const badge = (label, col, text = 'ffffff') => `<span class="gb" style="background:#${PM.hex(col, '5f7377')};color:#${PM.hex(text, 'FFFFFF')}">${PT.moving(label, 'float', .396)}</span>`;
+  const cardTip = (type, key, c) => {
+    const o = PM.original(type, key) || {}, own = (c.text || '').trim(), i = PM.cardInfo(type, key), label = PM.CAN_BADGE.includes(type) ? PM.badgeName(type, key, c) || o.badge : o.badge;
+    const body = [o.before, own ? c.text : o.text, o.after].filter(Boolean).join('\n');
+    const col = type === 'Blind' && PM.hex(c.colour || o.colour, '');
+    return `<div class="gt"><div class="gt-in" ${col ? `style="background:color-mix(in srgb,#${col} 60%,#374244)"` : ''}>${PT.title((c.name || '').trim() || o.name || i.name)}${body ? `<div class="gt-d">${PT.render(body, o)}</div>` : ''}${label ? `<div>${badge(label, c.badgeColour || o.badgeColour)}</div>` : ''}</div></div>`;
+  };
+  const packTip = () => {
+    const m = modOf(P) || PM.newMod();
+    const n = {}; for (const s of PM.usable(P)) n[s.type] = (n[s.type] || 0) + PM.artKeys(s).length;
+    const col = { Joker: '#708b91', Tarot: '#a782d1', Planet: '#13afce', Spectral: '#4584fa', Voucher: '#fd682b', Enhanced: '#8389dd' };
+    return `<div class="gt pack"><div class="gt-in">${PT.title(P.name || 'My Texture Pack', .5)}<div class="gt-d"><div>${PT.render(P.packText || 'A custom texture pack')}</div></div>
+      <div class="gt-d chg"><div>${Object.entries(n).map(([t, c]) => `<div>Changes ${c} <span style="color:${col[t] || '#ff9a00'}">${PM.TYPE[t].label}</span></div>`).join('') || 'No cards yet'}</div></div><div>${badge(m.badgeLabel || (modOf(P) ? PM.modName(bundle(m)) : P.name || 'My Texture Pack'), m.badgeColour, m.badgeText)}</div></div></div>`;
+  };
+
+  const modIcon = () => M.modicon ? `<span class="pic" style="--w:34;--h:34">${imgTag(M.modicon)}</span>` : PF.game ? `<span class="pic" style="--w:34;--h:34">${orig('Tag', 0, 0)}</span>` : '<span class="pic none" style="--w:34;--h:34"></span>';
+  const modTip = () => { const b = bundle(), a = M.author.split(',').map(x => x.trim()).filter(Boolean); return `<div class="gt pack"><div class="gt-in">${PT.title(PM.modName(b), .5)}<div class="moddesc"><div class="auth">${a.length > 1 ? 'Authors' : 'Author'}: ${esc(a.join(', ') || 'Unknown')}</div><div class="gt-d"><div>${PT.render(PM.modText(b) || 'A texture pack.')}</div></div></div></div></div>`; };
+
+  // A text box that reads like the game until you click it, then shows the codes.
+  const PICK = [['attention', 'orange'], ['red'], ['blue'], ['green'], ['money'], ['gold'], ['purple'], ['tarot'], ['planet'], ['spectral'], ['legendary'], ['enhanced'], ['inactive', 'faded'], ['white'], ['edition', 'pastel shift'], ['dark_edition', 'colour shift']];
+  const FX = [['E|1', 'wavy', '{E:1,C:white}wavy'], ['E|2', 'bouncy', '{E:2,C:white}bouncy'], ['s|0.8', 'small', '{s:0.85,C:white}small'], ['s|1.3', 'big', '{s:1.2,C:white}big'], ['u|', 'underline', '{u:white,C:white}underline'], ['st|', 'strikethrough', '{st:white,C:white}strike'], ['O|', 'outline', '{O:374244,C:white}outline'], ['X|', 'box', '{X:mult,C:white}box']];
+  const field = (id, bind, label, raw, shown, extra = '') => `<div class="rf ${S.edit === id ? 'editing' : ''}" data-rf="${id}"><span class="lab" id="${id}-l">${label}</span>
+    <button type="button" class="rf-show" data-act="rfedit" data-arg="${id}" aria-describedby="${id}-l"><span class="rf-text">${shown}</span><span class="rf-pen">Edit</span></button>
+    <div class="rf-edit stack">${extra}<div class="hl"><pre aria-hidden="true">${PT.hiText(raw)}\n</pre><textarea id="${id}" ${bind} aria-labelledby="${id}-l" rows="3" spellcheck="false">${esc(raw)}</textarea></div>
+      <p class="hint">Select some text, then choose colours and effects. You can combine them.</p>
+      <div class="chips" role="group" aria-label="Colours">${PICK.map(([c, n]) => `<button type="button" style="background:${PT.COL[c].slice(0, 7) === 'var(--e' || PT.COL[c].slice(0, 7) === 'var(--d' ? PT.COL[c] : PT.COL[c].slice(0, 7)}${/^(white|edition)$/.test(c) ? ';color:#374244;text-shadow:none' : ''}" data-act="fmt" data-arg="${id}|C|${c}">${n || c}</button>`).join('')}<label class="anycol">any colour<input type="color" data-fmtcolour="${id}" value="#ff66aa"></label></div>
+      <div class="chips fx" role="group" aria-label="Effects">${FX.map(([k, n, s]) => `<button type="button" aria-label="${n}" data-act="fmt" data-arg="${id}|${k}">${PT.render(s)}</button>`).join('')}<button type="button" data-act="fmt" data-arg="${id}|none|">clear</button></div></div><div class="rf-warn" role="status">${warnText(id, raw)}</div></div>`;
+  const warnText = (id, raw) => {
+    if (id !== 'd-text' || !S.dialog) return ''; const t = PM.codeTrouble(S.dialog.type, S.dialog.key, raw);
+    return (t.missing.length ? `<p class="warnbox">You've left out ${t.missing.map(n => `#${n}#`).join(' and ')}, so players won't see ${t.missing.length > 1 ? 'those numbers' : 'that number'}.</p>` : '') + (t.unknown.length ? `<p class="warnbox">This card has no ${t.unknown.map(n => `#${n}#`).join(' or ')}. The game will show "ERROR" there.</p>` : '');
+  };
+  const codeHint = (type, key) => { const o = PM.original(type, key), n = o ? PT.codes(o.text) : []; return n.length ? `<p class="codes">${n.map(x => `<b>#${x}#</b> is ${esc(o.vars[x - 1])}`).join(', ')}. The game fills ${n.length > 1 ? 'these' : 'this'} in and keeps ${n.length > 1 ? 'them' : 'it'} up to date, so leave the code${n.length > 1 ? 's' : ''} in your text.</p>` : ''; };
+
+  // ---- Pictures --------------------------------------------------------
+  const imgTag = (img, cls = '') => !img ? '' : img.f > 1 ? `<span class="strip"><img src="${PF.src(img)}" alt="" style="--n:${img.f};--t:${img.f / 10}s"></span>` : `<img class="${cls}" src="${PF.src(img)}" alt="" loading="lazy">`;
+  const hover = (img, k = 'hov', move = '') => img ? imgTag(img, k + ' sh m-' + move) + imgTag(img, k + ' m-' + move) : '';
+  const orig = (type, x, y, cls = '', hc = false) => {
+    const t = PM.TYPE[type], s = PF.sheetOf(type, hc); if (!s) return '';
+    return `<span class="o ${cls}" style="background-image:url(${s.url});--sw:${s.img.naturalWidth};--sh:${s.img.naturalHeight};--sx:${x * t.w * 2};--sy:${y * t.h * 2}"></span>`;
+  };
+  const pic = (type, key, c, cls = '', hc = false) => {
+    const t = PM.TYPE[type], has = PM.hasArt(type, c, key), i = PM.cardInfo(type, key), z = PM.SHOWN[key] || {};
+    cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '');
+    if (i.hidden) return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}">${has && c.art ? imgTag(c.art) : orig(type, i.x, i.y)}${has && c.soul ? hover(c.soul) : i.soul && !(has && c.nomark) ? orig('Enhanced', i.soul.x, i.soul.y, 'hov sh') + orig('Enhanced', i.soul.x, i.soul.y, 'hov') : ''}</span>`;
+    const gem = key !== 'c_soul' ? '' : c && c.soul ? hover(c.soul, 'gem') : orig('Seal', 0, 1, 'gem sh') + orig('Seal', 0, 1, 'gem');
+    return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}${z.top ? `;--cut:${((1 - z.top / 95) * 100).toFixed(2)}%` : ''}">${type === 'Skin' ? orig('Enhanced', 1, 0) || '<span class="o face"></span>' : ''}${has ? imgTag(c.art) + (key === 'c_soul' ? '' : hover(c.soul, 'hov', c.move)) : orig(type, i.x, i.y, '', hc) + (i.soul ? orig(type, i.soul.x, i.soul.y, 'hov sh') + orig(type, i.soul.x, i.soul.y, 'hov') : '')}${gem}</span>`;
+  };
+  const iconPic = (s, cls = '') => {
+    if (!s) return `<span class="pic none ${cls}" style="--w:71;--h:95"></span>`;
+    if (PM.isSkin(s)) { const l = PM.artKeys(s), k = ['S_A', 'H_K', 'S_K', 'D_K', 'C_K', 'H_Q', 'S_Q'].find(x => l.includes(x)) || l[l.length - 1]; return pic('Skin', k, s.cards[k], cls); }
+    const L = PM.layoutOf(s, true), keys = PM.artKeys(s), k = keys.includes(s.iconKey) ? s.iconKey : keys[0], c = s.cards[k], t = PM.TYPE[s.type];
+    const hov = L.soulKeys && L.soulKeys.includes(L.keys[0]) ? s.cards[L.keys[0]] : null;
+    return `<span class="pic ${cls}" style="--w:${t.w};--h:${t.h}">${imgTag(s.iconArt || c.art)}${hov ? hover(hov.soul, 'hov', hov.move) : ''}</span>`;
+  };
+  const packPic = p => iconPic(PM.iconSetOf(p) || PM.filled(p)[0]);
+  const iconButton = (s, cls, arg) => `<button type="button" class="iconbtn" data-act="icon" data-arg="${arg || s.id}">${iconPic(s, cls)}<span class="btn small blue">Change icon</span></button>`;
+
+  // Art is only shown at sizes where every art pixel covers a whole number of screen pixels.
+  const fitPixels = () => {
+    const d = window.devicePixelRatio || 1, r = document.documentElement.style;
+    r.setProperty('--u', Math.max(1, Math.floor(d * 1.15)) / d + 'px'); r.setProperty('--ub', Math.max(1, Math.floor(d * 2 + .25)) / d + 'px');
+  };
+
+  // Layout can leave a picture on a fraction of a pixel, which blurs it, so nudge each onto the screen's own pixels.
+  // Game text never wraps, so anything too wide for the page is shown smaller instead.
+  const shrink = () => {
+    const all = [...document.querySelectorAll('.gt, .rf-show')]; all.forEach(e => { e.style.removeProperty('--U'); e.style.fontSize = ''; });
+    all.map(e => { const t = e.matches('.gt'), box = t ? e.parentNode : e, st = getComputedStyle(box), room = box.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), w = t ? e.offsetWidth : Math.max(0, ...[...e.querySelectorAll('.rl')].map(l => { const g = document.createRange(); g.selectNodeContents(l); return g.getBoundingClientRect().width; })); return [e, t, room > 40 && w > room ? room / w : 1]; })
+      .forEach(([e, t, k]) => { if (k < 1) t ? e.style.setProperty('--U', 56.25 * k * .99 + 'px') : e.style.fontSize = 18 * k * .99 + 'px'; });
+  };
+  const snap = () => {
+    shrink();
+    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches(':hover *'));
+    all.forEach(e => { e.style.left = e.style.top = ''; });
+    const at = all.map(e => { const r = e.getBoundingClientRect(), off = v => Math.round(v * d) / d - v, page = e.closest('dialog') ? [0, 0] : [sx, sy]; return [off(r.left + page[0]), off(r.top + page[1])]; });
+    all.forEach((e, i) => { e.style.left = at[i][0] + 'px'; e.style.top = at[i][1] + 'px'; });
+  };
+  let snapping = 0; const snapSoon = () => { cancelAnimationFrame(snapping); snapping = requestAnimationFrame(snap); };
+
+  // ---- Current set -----------------------------------------------------
+  const byId = id => P.sets.find(s => s.id === id);
+  const setsOf = type => P.sets.filter(s => s.type === type);
+  const cur = () => { const l = setsOf(S.type); return l.find(s => s.id === S.set) || l[0]; };
+  const ensure = type => { let s = setsOf(type).find(x => x.id === S.set) || setsOf(type)[0]; if (!s) { s = PM.newSet(type); P.sets.push(s); } if (type === S.type) S.set = s.id; return s; };
+  const cardOf = (s, key) => s.cards[key] = s.cards[key] || {};
+  const tidy = (s, key) => { const c = s.cards[key]; if (c && !c.art && !c.soul && !c.sticker && !PM.hasText(c)) delete s.cards[key]; };
+  const put = (s, key, field, art, merge) => { if (field === 'soul' && !PM.canSoul(s.type, key)) return; const c = cardOf(s, key); c[field] = merge && c[field] ? { ...c[field], ...art } : art; };
+  // Another colour version of a card skin.
+  const version = s => { const first = s.of ? byId(s.of) : s, all = P.sets.filter(x => x === first || x.of === first.id), n = PM.newSet('Skin', first.name); n.of = first.id; n.hc = !all.some(x => x.hc); if (!n.hc) n.look = `Colours ${all.length + 1}`; P.sets.splice(P.sets.indexOf(all[all.length - 1]) + 1, 0, n); return n; };
+  const variant = (s, copy) => {
+    const n = PM.newSet(s.type, ''), base = PM.TYPE[s.type].label; let i = 2; while (P.sets.some(x => x.name === `${base} ${i}`)) i++;
+    n.name = `${base} ${i}`; n.on = false; if (copy) { n.cards = clone(s.cards); n.iconKey = s.iconKey; }
+    if (PM.isSkin(s)) { n.on = true; if (copy) Object.assign(n, { hc: s.hc, look: s.look, colours: clone(s.colours || {}) }); P.sets.push(n); return n; }
+    s.group = s.type; n.group = s.type; P.sets.splice(P.sets.indexOf(s) + 1, 0, n); return n;
+  };
+
+  // ---- Tabs ------------------------------------------------------------
+  const input = (path, label, ph = '', o = M, pre = 'mod:') => `<label class="f" for="f-${path}"><span>${label}</span><input type="text" id="f-${path}" data-bind="${pre}${path}" value="${esc(o[path])}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
+  const empty = (h, p) => `<div class="stack" style="justify-items:center;text-align:center;padding:60px 0"><h2>${h}</h2><p>${p}</p>${btn('tab', 'Go to Cards', 'green', 'cards')}</div>`;
+
+  const strip = () => `<div class="row between nowbar"><p>Editing <b data-live="packname">${live.packname()}</b></p>${btn('library', 'My packs', 'small blue')}</div>`;
+  const sheetHelp = t => { const w = t.w * t.cols, h = t.h * t.rows, n = noun(t.id); return `Whole sheet: ${w} × ${h} or ${w * 2} × ${h * 2} pixels.<br>${t.id === 'Blind' ? 'One frame of a blind' : 'One ' + n}: ${sizes(t)}.${t.id === 'Blind' ? ' For animation, put the frames side by side.' : ''}`; };
+
+  const skinHead = (s, l, mains, looks) => `<p class="hint">Players choose skins in the game under Options, then Customize Deck. Change any number of cards. The rest keep their original art.</p>
+    ${l.length > 1 ? `<div class="sets" role="group" aria-label="Skins">${mains.map(x => btn('set', `<span data-setlabel="${x.id}">${esc(x.name)}</span>`, 'small', x.id, looks.includes(x) ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add skin', 'small green', s.id)}</div>
+    <div class="sets" role="group" aria-label="Colour versions of this skin">${looks.map(x => btn('set', `${esc(PM.lookOf(x))} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('version', looks.some(x => x.hc) ? '+ Add colours' : '+ Add high contrast', 'small green', s.id)}</div>` : ''}
+    ${s ? `<label class="f" for="skinname"><span>Skin name</span><input type="text" id="skinname" data-setname="${s.of || s.id}" value="${esc(s.name)}" autocomplete="off"></label>
+    ${more('skin', looks.length > 1 ? 'Settings for ' + esc(PM.lookOf(s)) : 'Colour settings', `<label class="f" for="look"><span>Name of these colours</span><input type="text" id="look" data-setlook="${s.id}" value="${esc(s.look)}" placeholder="${s.hc ? 'High contrast' : 'Low contrast'}" autocomplete="off"></label>
+      ${toggle('hc', s.id, s.hc, 'Use the high contrast originals for cards you leave out')}
+      <div class="row">${PM.SUITS.map(([n, a, b]) => `<label class="row" for="sc-${n}">${n} <input type="color" id="sc-${n}" data-suit="${n}" value="#${PM.hex((s.colours || {})[n], s.hc ? b : a)}"></label>`).join('')}${Object.keys(s.colours || {}).length ? btn('suitx', 'Use original colours', 'small grey', s.id) : ''}</div>
+      <p class="hint">Suit colours are used wherever the game writes the suit's name.</p>
+      ${l.length > 1 ? `<div>${btn('delset', looks.length > 1 ? 'Delete these colours' : 'Delete this skin', 'small', s.id)}</div>` : ''}`)}` : ''}`;
+
+  const tabs = {
+    cards: () => {
+      const s = cur(), t = PM.TYPE[S.type], l = setsOf(S.type), count = type => setsOf(type).reduce((n, x) => n + PM.artKeys(x).length, 0);
+      const skin = S.type === 'Skin', mains = l.filter(x => !x.of), looks = s && skin ? l.filter(x => (x.of || x.id) === (s.of || s.id)) : [], filled = s && PM.artKeys(s).length;
+      const some = s && Object.values(s.cards).some(c => c.art || c.soul || c.sticker);
+      return `<div class="cards"><div class="types" role="group" aria-label="Card types">${PM.TYPES.map(x => btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}</div>
+      <div class="stack"><div class="row between"><h2>${t.label}</h2>${s && l.length === 1 && filled ? skin ? `<div class="row">${btn('variant', 'Add skin', 'small blue', s.id)}${btn('version', 'Add high contrast', 'small blue', s.id)}</div>` : btn('variant', 'Add variant', 'small blue', s.id) : ''}</div>
+      ${skin ? skinHead(s, l, mains, looks) : ''}
+      ${l.length > 1 && !skin ? `<div class="sets" role="group" aria-label="Variants">${l.map(x => btn('set', `${esc(x.name)} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add variant', 'small green', s.id)}</div>` : ''}
+      <div class="box well dropz" data-drop=""><div><h3>Drop art here</h3><p class="hint">${sheetHelp(t)}</p><p class="hint">Your own sheet layout works too, even with a mix of things on it. You can also drop art onto any ${noun(S.type)} below.</p></div>
+        <div class="row">${btn('pick', 'Choose files', 'green')}${PF.game ? saver('template', 'Save original sheet') : ''}${s && PM.artKeys(s).length ? saver('ownsheet', 'Save your sheet') : ''}</div></div>
+      ${S.pick ? `<div class="box midbox row between pickbar"><p>${S.pick.size ? plural(S.pick.size, noun(S.type)) + ' selected' : `Click the ${noun(S.type)}s you want to clear.`}</p><div class="row">${btn('pickall', 'Select all', 'small blue')}${btn('pickclear', 'Remove art', 'small', '', S.pick.size ? '' : 'disabled')}${btn('pickmode', 'Cancel', 'small grey')}</div></div>`
+        : `<div class="row between"><label class="sr" for="find">Find a ${noun(S.type)}</label><input type="text" id="find" data-find placeholder="Find a ${noun(S.type)}" value="${esc(S.find)}" style="width:min(260px,100%)">
+        <div class="row">${[['all', 'All'], ['done', 'Changed'], ['todo', 'Unchanged']].map(([k, x]) => btn('show', x, 'small ' + (S.show === k ? 'blue' : 'grey'), k, `aria-pressed="${S.show === k}"`)).join('')}${some ? btn('pickmode', 'Select several', 'small grey') : ''}</div></div>`}
+      <div class="grid" style="--w:${Math.max(48, t.w)}" data-live="grid">${live.grid()}</div></div></div>`;
+    },
+
+    variants: () => {
+      const types = PM.TYPES.filter(t => t.id !== 'Skin' && setsOf(t.id).some(s => PM.artKeys(s).length)), icon = PM.iconSetOf(P), skins = PM.skinsOf(P);
+      if (!types.length && !skins.length) return empty('Variants', 'Add some art first. Then you can offer players more than one version of it.');
+      const row = (s, many) => { const has = PM.artKeys(s).length; return `<div class="box vrow">${!has ? '<span class="pic none" style="--w:71;--h:95"></span>' : PM.isIconVariant(P, s) ? iconButton(s) : iconPic(s)}<div class="stack">
+          <label class="sr" for="n-${s.id}">Name</label><input type="text" id="n-${s.id}" data-setname="${s.id}" value="${esc(s.name)}">
+          <div>${s.group ? toggle('choose', s.id, PM.startsOn(P, s), 'On by default', 'radio') : toggle('starton', s.id, s.on, 'On by default')}${many ? toggle('mix', s.id, !s.group, 'Extra: can start on alongside the others') : ''}</div>
+          <div class="row"><span class="hint">${has ? plural(has, noun(s.type)) : 'No art yet, so it will be left out'}</span>${btn('goset', 'Edit art', 'small blue', s.id)}${btn('copy', 'Duplicate', 'small grey', s.id)}${many ? btn('delset', 'Delete', 'small', s.id) : ''}</div></div></div>`; };
+      const dyn = P.dynamicIcon, choices = icon && icon.group ? PM.usable(P).filter(s => s.group === icon.group).length : 0;
+      return `<div class="stack"><div><h2>Variants</h2><p class="hint">Offer more than one version of the same cards. Players switch them on and off in Malverk's settings, or in the mod's own Config tab if they don't have Malverk.</p></div>
+        ${types.map(t => { const l = setsOf(t.id), many = l.length > 1; return `<div class="box choice"><div class="row between"><h3>${t.label}</h3>${btn('variant', 'Add variant', 'small blue', l[l.length - 1].id)}</div>${l.map(s => row(s, many)).join('')}</div>`; }).join('')}
+        ${skins.length ? `<div class="box choice"><h3>Playing Cards</h3><p class="hint">Every skin and colour version is always available under Customize Deck, so there's nothing to turn on.</p><div class="row">${skins.flat().map(s => btn('goset', `${esc(s.name)}: ${esc(PM.lookOf(s))}`, 'small blue', s.id)).join('')}</div></div>` : ''}
+        ${choices > 1 ? `<div class="box well stack">${toggle('dynamic', '', dyn, 'Change the pack icon to match the variant the player picks')}${dyn ? '<p class="hint">If a player turns on two variants at once, Malverk shows the first one\'s icon but the last one\'s cards.</p>' : ''}</div>` : ''}</div>`;
+    },
+
+    info: () => `<div class="two"><div class="stack"><h2>Pack info</h2>
+      ${input('name', 'Pack name', 'My Texture Pack', P, '')}
+      ${field('f-packText', 'data-bind="packText"', 'Description', P.packText, P.packText ? PT.render(P.packText) : '<span class="ph">Add a description for the Textures menu</span>')}
+      <div>${btn('tab', 'Next: make a mod', 'green', 'mod')}</div></div>
+      <div class="box well stack"><h3>${PM.usable(P).length || !PM.filled(P).length ? 'In the Textures menu' : 'Card skins only'}</h3><div data-live="stage">${live.stage()}</div></div></div>`,
+
+    mod: () => {
+      const b = bundle(), id = PM.idOf(b), stop = PM.check(b).some(x => x.level === 'stop'), text = PM.modText(b);
+      return `<div class="two"><div class="stack"><div class="row between"><div><h2>Make a mod</h2><p class="hint">A mod is the folder players install. It can hold one pack or several.</p></div>${D.mods.length > 1 ? '' : btn('newmod', 'New mod', 'small grey')}</div>
+      ${D.mods.length > 1 ? `<div class="sets" role="group" aria-label="Your mods">${D.mods.map(m => btn('mod', m === M ? `<span data-live="modname">${live.modname()}</span>` : esc(PM.modName(bundle(m))), 'small', m.id, m === M ? 'aria-current="true"' : '')).join('')}${btn('newmod', 'New mod', 'small grey')}</div>` : ''}
+      <div class="box midbox stack"><h3>Packs in this mod</h3><div class="grid ${D.packs.length > 12 ? 'long' : ''}" style="--w:71">${D.packs.map(p => { const on = M.packs.some(x => x.id === p.id); return `<button type="button" class="slot ${on ? 'picked' : ''}" data-act="modpack" data-arg="${p.id}" aria-pressed="${on}">${packPic(p)}<span>${esc(p.name || 'Unnamed pack')}</span><small>${on ? 'In this mod' : 'Not in this mod'}</small></button>`; }).join('')}</div><div>${btn('newpack', 'New pack', 'small blue')}</div></div>
+      ${input('name', 'Mod name', b.items[0] && b.items[0].pack.name || 'My Texture Pack')}
+      ${input('author', 'Made by <span class="hint">(separate several names with commas)</span>', 'Your name')}
+      ${field('f-desc', 'data-bind="mod:desc"', 'Description in the Mods menu', text, text ? PT.render(text) : '<span class="ph">Add a description for the Mods menu</span>')}
+      ${more('adv', 'More settings', `
+        ${input('version', 'Version', '1.0.0')}${input('badgeLabel', 'Mod badge', PM.modName(b))}
+        <div class="row"><label class="row" for="f-badgeColour">Badge colour <input type="color" id="f-badgeColour" data-hex="badgeColour" value="#${PM.hex(M.badgeColour, '3FC7EB')}"></label><label class="row" for="f-badgeText">Badge text <input type="color" id="f-badgeText" data-hex="badgeText" value="#${PM.hex(M.badgeText, 'FFFFFF')}"></label></div>
+        ${input('prefix', 'Prefix', PM.prefixOf({ ...b, mod: { ...M, prefix: '' } }))}${input('modId', 'Mod ID', PM.prefixOf(b))}
+        <p class="hint">The prefix and ID come from the mod name. Once a mod is public, keep them the same or players will lose their settings for it.</p>`)}
+      ${more('code', 'Look at the code', `<div class="row">${[['main.lua', 'main.lua'], ['json', esc(id) + '.json'], ['loc', 'localization']].map(([k, l]) => btn('code', l, 'small ' + (S.code === k ? 'blue' : 'grey'), k)).join('')}${btn('copycode', 'Copy', 'small grey')}</div><div class="box well"><pre tabindex="0" data-live="code">${live.code()}</pre></div>`)}
+      ${D.mods.length > 1 ? `<div>${btn('delmod', 'Delete this mod', 'small')}</div>` : ''}
+      </div>
+      <div class="stack"><div class="box well stack"><h3>In the Mods menu</h3><div class="stage"><div class="iconbtn"><button type="button" class="iconbtn" data-act="modicon">${modIcon()}<span class="btn small blue">Change icon</span></button>${M.modicon ? btn('modiconx', 'Use default', 'small grey') : '<span class="hint">Default icon</span>'}</div><div data-live="modtip">${modTip()}</div></div><p class="hint">Icon size: 34 × 34 or 68 × 68 pixels.</p></div>
+      <div data-live="checks">${live.checks()}</div>
+      ${btn('download', 'Download mod', 'big wide ' + (stop ? '' : 'green'), '', stop ? 'disabled' : '')}
+      ${more('install', 'How to install it', `<ol><li>Install Lovely and Steamodded. Malverk is optional.</li><li>Unzip the download.</li><li>Move the <b data-live="modid">${esc(id)}</b> folder into <span style="overflow-wrap:anywhere">%AppData%/Balatro/Mods</span>.</li><li>Start Balatro.</li></ol>${b.items.some(x => PM.usable(x.pack).length) ? '<p><b class="hl-b">With Malverk:</b> open Options, then Textures. Click a pack, then Apply. Players can also change which pack goes on top.</p><p><b class="hl-b">Without Malverk:</b> the art shows right away. Variants are switched in the Mods menu, in this mod\'s Config tab.</p>' : ''}${b.items.some(x => PM.skinsOf(x.pack).length) ? '<p><b class="hl-b">Card skins:</b> open Options, then Customize Deck.</p>' : ''}<p class="hint">You can open the zip here later to keep working on it.</p>`)}</div></div>`;
+    }
+  };
+
+  // Parts that refresh while typing, without rebuilding the inputs.
+  const live = {
+    packname: () => esc(P.name || 'Unnamed pack'), modtip: () => modTip(), modname: () => esc(PM.modName(bundle())),
+    stage: () => {
+      if (!PM.usable(P).length && PM.filled(P).length) return `<div class="stage">${packPic(P)}</div><p class="hint">This pack only has card skins, so players find it under Options, then Customize Deck. The description is used in the Mods menu.</p>`;
+      const u = PM.orderedSets(P); if (!S.on) S.on = new Set(u.filter(s => PM.startsOn(P, s)).map(s => s.id));
+      const dyn = P.dynamicIcon && u.filter(s => PM.isIconVariant(P, s)).length > 1, id = PM.malverkIcon(u.map(s => ({ id: s.id, display: PM.isIconVariant(P, s) })), S.on, dyn), s = byId(id);
+      return `<div class="stage">${s ? iconButton(s, '', 'pack') : iconPic(null)}${packTip()}</div>${u.length > 1 ? `<div class="try"><p class="hint">Try the settings players will see:</p>${u.map(x => toggle('try', x.id, S.on.has(x.id), esc(x.name))).join('')}</div>` : ''}`;
+    },
+    checks: () => { const c = PM.check(bundle()), word = { stop: 'Fix this', warn: 'Check this', tip: 'Tip' }; return c.length ? `<ul class="checks">${['stop', 'warn', 'tip'].flatMap(l => c.filter(x => x.level === l)).map(x => `<li class="${x.level}"><span>${word[x.level]}: ${esc(x.msg)}</span>${x.where === 'mod' ? '' : btn('goto', 'Go there', 'small grey', x.where + '|' + (x.pack || ''))}</li>`).join('')}</ul>` : '<ul class="checks"><li class="good">Everything looks good.</li></ul>'; },
+    code: () => PT.hiCode(code()) || 'Add a description first.', modid: () => esc(PM.idOf(bundle())),
+    grid: () => {
+      const s = cur(), find = S.find.trim().toLowerCase(), pick = S.pick;
+      const l = PM.TYPE[S.type].cards.filter(([k, n]) => { const c = s && s.cards[k]; if (pick) return c && (c.art || c.soul || c.sticker); return (!find || n.toLowerCase().includes(find) || k.includes(find) || (c && (c.name || '').toLowerCase().includes(find))) && (S.show === 'all' || (S.show === 'done') === !!c); });
+      return l.map(([k, n]) => { const c = s && s.cards[k]; return `<button type="button" class="slot ${pick && pick.has(k) ? 'picked' : ''}" data-act="${pick ? 'picktoggle' : 'edit'}" data-arg="${pick ? k : (s ? s.id : '') + '|' + k}" data-drop="${k}" ${pick ? `aria-pressed="${pick.has(k)}"` : ''}>${pic(S.type, k, c, '', s && s.hc)}<span>${esc(c && c.name || n)}</span>${c && !PM.hasArt(S.type, c, k) && PM.hasText(c) ? '<small>Text only</small>' : ''}</button>`; }).join('') || `<div class="stack nothing"><p>${S.find.trim() || S.pick ? 'Nothing matches.' : S.show === 'done' ? `You haven't changed any ${noun(S.type)}s here yet.` : `You've changed every ${noun(S.type)}.`}</p>${S.show !== 'all' && !S.pick ? `<div>${btn('show', 'Show all', 'small blue', 'all')}</div>` : ''}</div>`;
+    },
+    card: () => { const d = S.dialog, c = dcard(); return `${pic(d.type, d.key, c, 'big', dset() && dset().hc)}${d.type === 'Skin' || PM.cardInfo(d.type, d.key).hidden ? '' : cardTip(d.type, d.key, c)}`; }
+  };
+
+  // ---- Dialogs ---------------------------------------------------------
+  const dset = () => byId(S.dialog.set), dcard = () => (dset() && dset().cards[S.dialog.key]) || {};
+  const head = (t, done = 'Done') => `<div class="row between"><h2 id="dlg-title">${t}</h2>${btn('close', done, 'orange')}</div>`;
+  const dialogs = {
+    card: () => {
+      const d = S.dialog, c = dcard(), i = PM.cardInfo(d.type, d.key), t = PM.TYPE[d.type], ren = PM.CAN_RENAME.includes(d.type) && d.key !== 'c_base' && !i.hidden, o = PM.original(d.type, d.key), bad = PM.CAN_BADGE.includes(d.type) && !i.hidden;
+      const hasOrig = f => PF.game && (f === 'art' || f === 'soul' && i.soul), layer = PM.canSoul(d.type, d.key) && (i.soul || c.soul || d.key === 'c_soul' || d.layer === d.key);
+      const art = (f, label, hint) => `<div class="box well stack" data-drop="${d.key}" data-field="${f}"><div class="row between"><h3>${label}</h3><div class="row">${btn('art', c[f] ? 'Replace' : 'Choose image', 'small green', f)}${c[f] ? btn('artx', 'Remove', 'small', f) : ''}</div></div>
+        ${c[f] ? `<div class="row"><span class="hint">${c[f].a && c[f].b ? 'Has its own 1x and 2x art.' : c[f].a ? 'Has 1x art. The 2x version is made from it.' : 'Has 2x art. The 1x version is made from it.'}${c[f].f > 1 ? ` ${c[f].f} frames.` : ''}</span>${c[f].a && c[f].b ? '' : btn('size', `Add your own ${c[f].a ? '2x' : '1x'}`, 'small grey', f)}</div>` : `<p class="hint">${hint}</p>`}${f === 'art' && c.soul && !c.art && PM.CAN_SOUL.includes(d.type) ? `<div class="row"><span class="hint">No art, so only the hovering layer will show.</span>${PF.game ? btn('origart', 'Put the original art under it', 'small grey') : ''}</div>` : ''}${c[f] || hasOrig(f) ? `<div class="row savers">${c[f] ? saver('saveart', 'Save yours', f) : ''}${hasOrig(f) ? saver('saveorig', 'Save original', f) : ''}</div>` : ''}${f === 'soul' && c.soul && d.key !== 'c_soul' && !i.hidden ? `<label class="row" for="d-move"><span>Movement</span><select id="d-move" data-card="move" style="width:auto;flex:1">${PM.MOVES.map(([k, l]) => `<option value="${k}" ${k === (c.move || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
+      const n = t.cards.findIndex(x => x[0] === d.key), raw = (c.text || '').trim() ? c.text : o ? o.text : '';
+      const words = ren ? field('d-text', 'data-card="text"', 'Description', raw, PT.render(raw, o || {}), codeHint(d.type, d.key)) + ((c.text || '').trim() ? `<div>${btn('textx', 'Use the original description', 'small grey')}</div>` : '') : '';
+      const badges = bad ? `<div class="row top"><label class="f" for="d-badge" style="flex:1"><span>Badge</span><input type="text" id="d-badge" data-card="badge" value="${esc(c.badge)}" placeholder="${esc(o.badge)}" autocomplete="off"></label><label class="f" for="d-badgec"><span>Colour</span><input type="color" id="d-badgec" data-cardhex="badgeColour" value="#${PM.hex(c.badgeColour || o.badgeColour, '5f7377')}"></label></div>` : '';
+      return `<div class="stack">${head(esc(i.name))}<div class="edit"><div class="show" data-live="card">${live.card()}</div><div class="stack">
+        ${art('art', cap(noun(d.type)) + ' art', `${sizes(t)}.${d.type === 'Blind' ? ' For animation, put the frames side by side.' : ''}${sizeNote(d.key)}`)}
+        ${PM.canSoul(d.type, d.key) && !layer ? `<div>${btn('addlayer', 'Add hovering layer', 'small blue')}</div>` : ''}${layer ? i.hidden ? art('soul', 'Question mark', 'Floats above the card. Add your own, or leave it to keep the original.') + (c.art && !c.soul ? toggle('nomark', '', c.nomark, 'Hide the question mark') : '') : art('soul', 'Hovering layer', `Floats above the ${noun(d.type)}, like the Legendary Jokers. It works without any other art too.`) : ''}
+        ${i.hidden ? `<p class="hint">${i.hidden === 'locked' ? `Shown for every ${noun(d.type)} the player hasn't unlocked yet.` : d.type === 'Joker' ? 'Shown in the collection for every Joker and edition the player hasn\'t found yet.' : `Shown in the collection for every ${['Tarot', 'Planet', 'Spectral'].includes(d.type) ? d.type + ' card' : noun(d.type)} the player hasn't found yet.`}</p>` : ''}
+        ${d.type === 'Stake' ? art('sticker', 'Joker sticker', 'Shown on Jokers that won at this stake. 71 × 95 or 142 × 190 pixels.') : ''}
+        ${d.type === 'Blind' && !i.hidden ? c.art ? `<div class="row"><label class="row" for="d-colour">Blind colour <input type="color" id="d-colour" data-cardhex="colour" value="#${PM.hex(c.colour || o.colour, '374244')}"></label>${c.colour ? btn('colourx', 'Use original colour', 'small grey') : ''}<span class="hint">Colours the blind's box and the background while you play it.</span></div>` : '<p class="hint">Add art to choose a blind colour too.</p>' : ''}
+        ${ren ? `<label class="f" for="d-name"><span>Name</span><input type="text" id="d-name" data-card="name" value="${esc(c.name)}" placeholder="${esc((o && o.name) || i.name)}" autocomplete="off"></label>` : ''}
+        ${words ? more('words', bad ? 'Change the description or badge' : 'Change the description', words + badges, !!((c.text || '').trim() || (c.badge || '').trim() || c.badgeColour)) : ''}
+        <p class="hint" data-live="textnote">${live.textnote()}</p>
+        <div class="row between"><div class="row">${btn('step', 'Previous', 'small blue', -1, n ? '' : 'disabled')}${btn('step', 'Next', 'small blue', 1, n < t.cards.length - 1 ? '' : 'disabled')}</div><div class="row">${dset() && dset().cards[d.key] ? btn('clearcard', 'Reset card', 'small') : ''}</div></div>
+      </div></div></div>`;
+    },
+    sheet: () => {
+      const d = S.dialog;
+      return `<div class="stack">${head('Add a sheet', 'Cancel')}<div class="two"><img class="sheetpic" src="${d.url}" alt="The sheet you added"><div class="stack"><p>This matches Balatro's own layout at ${d.imgs.length > 1 ? '1x and 2x' : d.imgs[0].scale + 'x'}. What should it change?</p>
+        <div>${d.parts.map((x, i) => toggle('part', i, x.on, esc(x.label))).join('')}</div>
+        ${PF.game ? toggle('skip', '', d.skip, 'Skip cards that match the original') : '<p class="hint">Empty spaces are skipped.</p>'}
+        ${d.parts.some(x => x.type && setsOf(x.type).some(s => PM.artKeys(s).length)) ? `<h3>You already have art for these</h3><div role="radiogroup">${[['replace', 'Replace it'], ['other', `Keep it, and use this as the ${d.imgs[0].scale}x version`], ['new', d.file === '8BitDeck.png' ? 'Add this as a new skin' : 'Add this as a new variant']].map(([k, l]) => toggle('mode', k, d.mode === k, l, 'radio')).join('')}</div>` : ''}
+        ${btn('sheetgo', 'Add cards', 'green', '', d.parts.some(x => x.on) ? '' : 'disabled')}<p class="hint">Not laid out like the original?</p><div>${btn('ownlayout', 'Choose what each picture is', 'small blue')}</div></div></div></div>`;
+    },
+    pieces: () => {
+      const d = S.dialog, used = {}; d.cells.forEach(p => { if (PM.TYPE[p.type]) used[p.type + p.key] = (used[p.type + p.key] || 0) + 1; });
+      const opt = (v, l, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(l)}</option>`, n = d.cells.filter(p => p.type && p.key).length;
+      const second = (p, i) => p.type === '+soul' ? hoverable(d, i).map(q => { const v = q.type + ':' + q.key; return opt(v, 'Over ' + PM.cardInfo(q.type, q.key).name, v === p.key); }).join('') || opt('', 'Needs a card on this sheet', true) : PM.TYPE[p.type === '+sticker' ? 'Stake' : p.type].cards.map(([k, l]) => opt(k, l, k === p.key)).join('');
+      return `<div class="stack">${head('What is each picture?', 'Cancel')}<p>Pick a type for each picture, then the exact one. The pictures after it follow on, until you change them. Click an empty spot on the sheet to add a picture that was missed, or drag a frame to move it.${d.cells.some(p => p.type === '+soul') ? ' A hovering layer sits on its card exactly as it sits in its frame.' : ''}</p>
+        <div class="cutter"><div class="stack sheetside"><canvas id="cut" tabindex="0" role="img" aria-label="Your sheet with a frame around each picture. Use the arrow keys to move the chosen frame."></canvas><div class="row">${btn('addpiece', 'Add a picture', 'small blue')}${btn('flip', `Read it as ${3 - d.scale}x instead`, 'small grey')}</div></div>
+        <div class="pieces">${d.cells.map((p, i) => `<div class="piece ${i === d.at ? 'at' : ''}" data-piece="${i}"><canvas data-cell="${i}"></canvas><div class="stack"><span>Picture ${i + 1}</span><label class="sr" for="pt-${i}">Type of picture ${i + 1}</label><select id="pt-${i}" data-ptype="${i}">${opt('', 'Skip', !p.type)}${opt('+soul', 'Hovering layer', p.type === '+soul')}${PM.TYPES.map(t => opt(t.id, t.label, t.id === p.type)).join('')}${opt('+sticker', 'Stake stickers for Jokers', p.type === '+sticker')}</select>
+          ${p.type ? `<label class="sr" for="pk-${i}">Which one is picture ${i + 1}</label><select id="pk-${i}" data-pkey="${i}">${second(p, i)}</select>` : ''}${used[p.type + p.key] > 1 ? '<small>Chosen twice. The last one is used.</small>' : ''}</div></div>`).join('') || '<p>No pictures found yet. Click the sheet to add one.</p>'}</div></div>
+        ${btn('piecesgo', `Add ${plural(n, 'picture')}`, 'green', '', n ? '' : 'disabled')}</div>`;
+    },
+    packs: () => `<div class="stack">${head('My packs')}<div class="row">${btn('newpack', 'New pack', 'green')}${btn('open', 'Open a file', 'grey')}${D.packs.length > 8 ? '<label class="sr" for="findpack">Find a pack</label><input type="text" id="findpack" data-findpack placeholder="Find a pack" autocomplete="off" style="width:min(260px,100%)">' : ''}</div>
+      ${D.packs.map(p => { const n = PM.filled(p).reduce((a, s) => a + PM.artKeys(s).length, 0), m = D.mods.filter(x => x.packs.some(y => y.id === p.id)); return `<div class="box vrow" data-packrow="${esc((p.name + ' ' + (p.by || '')).toLowerCase())}">${packPic(p)}<div class="stack"><h3>${esc(p.name || 'Unnamed pack')}</h3><p class="hint">${p.by ? `By ${esc(p.by)}. ` : ''}${plural(n, 'picture')}${m.length ? `, in ${m.map(x => `"${esc(PM.modName(bundle(x)))}"`).join(' and ')}` : ''}${p === P ? '. You\'re editing this one' : ''}</p><div class="row">${btn('openpack', p === P ? 'Keep editing' : 'Edit', 'small blue', p.id)}${btn('copypack', 'Duplicate', 'small grey', p.id)}${btn('savepack', 'Save file', 'small grey', p.id)}${btn('delpack', 'Delete', 'small', p.id)}</div></div></div>`; }).join('')}
+      <p class="hint">Packs save by themselves, in this browser only. Clearing your browsing data deletes them, so use "Save file" to keep a backup or move to another computer.</p></div>`,
+    crop: () => {
+      const d = S.dialog, t = d.choose && PM.TYPE[d.choose];
+      return `<div class="stack">${head('This image is the wrong size', 'Cancel')}<p>${esc(d.name)} is ${d.c.width} × ${d.c.height}. ${esc(d.what)} needs ${sizes(d)}. Drag the image and change its size until it fits.</p>
+        <div class="cropper"><canvas id="crop" tabindex="0" role="img" aria-label="Image position. Drag it, or use the arrow keys to move it one pixel."></canvas>
+        <div class="stack">${t ? `<label class="f" for="cropkey"><span>Which ${noun(d.choose)} is it?</span><select id="cropkey" data-cropkey><option value="">Choose a ${noun(d.choose)}</option>${t.cards.map(([k, n]) => `<option value="${k}" ${d.key === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+          <div class="row">${btn('cropset', 'Fit inside', 'small blue', 'fit')}${btn('cropset', 'Fill', 'small blue', 'fill')}${btn('cropset', 'Original size', 'small blue', '1')}${btn('cropset', 'Double size', 'small blue', '2')}${btn('cropset', 'Centre', 'small grey', 'mid')}</div>
+          <label class="f" for="zoom"><span>Size <span id="zoomv"></span></span><input type="range" id="zoom" data-zoom min="-100" max="100" step="1"></label>
+          ${toggle('cropsmooth', '', !d.smooth, 'Keep hard pixel edges')}
+          <p class="hint">For the sharpest pixel art, use Original size or Double size.</p>
+          ${btn('cropgo', 'Use this', 'green', '', d.choose && !d.key ? 'disabled' : '')}${d.sheet ? `<p class="hint">Does it hold more than one picture?</p><div>${btn('cropsheet', 'Cut it up instead', 'small blue')}</div>` : ''}</div></div></div>`;
+    },
+    icon: () => {
+      const d = S.dialog, s = dset(), types = [...new Set(PM.usable(P).map(x => x.type))], keys = PM.artKeys(s), key = keys.includes(s.iconKey) ? s.iconKey : keys[0];
+      return `<div class="stack">${head(d.pack || !s.group ? 'Pack icon' : 'Icon for ' + esc(s.name))}<p class="hint">This picture stands for your pack in the Textures menu${P.dynamicIcon && s.group ? ' while this variant is on' : ''}.</p>
+        ${d.pack && types.length > 1 ? `<div class="sets">${types.map(t => btn('icontype', PM.TYPE[t].label, 'small', t, t === s.type ? 'aria-current="true"' : '')).join('')}</div>` : ''}
+        <div class="row">${btn('iconart', s.iconArt ? 'Replace custom picture' : 'Use a custom picture', 'green')}${s.iconArt ? btn('iconartx', 'Remove custom picture', '') : ''}<span class="hint">${sizes(PM.TYPE[s.type])}</span></div>
+        ${s.iconArt ? iconPic(s) : `<h3>Or pick from your art</h3><div class="grid" style="--w:${Math.max(48, PM.TYPE[s.type].w)}">${keys.map(k => `<button type="button" class="slot ${key === k ? 'picked' : ''}" data-act="iconkey" data-arg="${k}" aria-pressed="${key === k}">${pic(s.type, k, s.cards[k])}<span>${esc(PM.cardInfo(s.type, k).name)}</span></button>`).join('')}</div>`}</div>`;
+    },
+    confirm: () => `<div class="stack"><h2 id="dlg-title">${esc(S.dialog.title)}</h2><p>${esc(S.dialog.text)}</p><div class="row">${btn('yes', esc(S.dialog.yes), '')}${btn('close', 'Cancel', 'grey')}</div></div>`
+  };
+  // Where a text change ends up when the card has no new art.
+  live.textnote = () => { const d = S.dialog, c = dcard(); if (PM.hasArt(d.type, c, d.key) || !PM.hasText(c)) return ''; return PM.TEXT_ONLY.includes(d.type) ? 'This card keeps its original art. Its new text shows whenever your pack is on, whichever variant is picked.' : `Add art too, or this text won't show. Malverk can't change only the text of ${PM.TYPE[d.type].label.toLowerCase()}.`; };
+  const openDialog = d => { S.edit = ''; S.dialog = d; render(); $('#dlg').scrollTop = 0; };
+  const closeDialog = () => {
+    const d = S.dialog; if (d && d.url) URL.revokeObjectURL(d.url); S.edit = ''; S.dialog = d && d.back || null;
+    if (S.dialog) return render(); const e = $('#dlg'); if (e.open) e.close(); $('#dlg-body').innerHTML = ''; render(); if (S.queue.length) S.queue.shift()();
+  };
+  const confirm = (title, text, yes, go) => openDialog({ kind: 'confirm', title, text, yes, go });
+
+  // ---- Fitting a picture by hand ---------------------------------------
+  // x, y and k place the picture on a 2x card: k = 1 means one picture pixel per 2x pixel.
+  function openCrop(i, t, what, done, extra = {}) {
+    const d = { kind: 'crop', c: i.c, name: i.name, w: t.w, h: t.h, what, done, back: S.dialog, smooth: i.c.width > t.w * 6, ...extra }; cropTo(d, 'fit'); openDialog(d);
+  }
+  const cropTo = (d, how) => {
+    const W = d.w * 2, H = d.h * 2, a = W / d.c.width, b = H / d.c.height;
+    if (how !== 'mid') d.k = how === 'fit' ? Math.min(a, b) : how === 'fill' ? Math.max(a, b) : +how;
+    d.x = Math.round((W - d.c.width * d.k) / 2); d.y = Math.round((H - d.c.height * d.k) / 2); d.base = d.base || d.k;
+  };
+  const cropZoom = (d, k) => { k = Math.max(d.base / 16, Math.min(d.base * 16, k)); const cx = d.w, cy = d.h; d.x = cx - (cx - d.x) * k / d.k; d.y = cy - (cy - d.y) * k / d.k; d.k = k; drawCrop(); };
+  function drawCrop() {
+    const d = S.dialog, e = $('#crop'); if (!e || !d || d.kind !== 'crop') return;
+    const m = d.w < 71 ? 16 : 26, W = d.w * 2, H = d.h * 2; e.width = W + m * 2; e.height = H + m * 2; e.style.width = `calc(${e.width * (d.w < 71 ? 2 : 1)} * var(--ub))`;
+    const g = e.getContext('2d'); for (let y = 0; y < e.height; y += 8) for (let x = 0; x < e.width; x += 8) { g.fillStyle = (x + y) / 8 % 2 ? '#2a383b' : '#223033'; g.fillRect(x, y, 8, 8); }
+    g.imageSmoothingEnabled = d.smooth; g.imageSmoothingQuality = 'high'; g.drawImage(d.c, m + d.x, m + d.y, d.c.width * d.k, d.c.height * d.k);
+    g.fillStyle = '#0b1416b0'; g.fillRect(0, 0, e.width, m); g.fillRect(0, m + H, e.width, m); g.fillRect(0, m, m, H); g.fillRect(m + W, m, m, H);
+    g.strokeStyle = '#ffb03b'; g.strokeRect(m - .5, m - .5, W + 1, H + 1);
+    const z = $('#zoom'); if (z && document.activeElement !== z) z.value = Math.log2(d.k / d.base) * 25; $('#zoomv').textContent = Math.round(d.k * 100) + '%';
+  }
+
+  // ---- Render ----------------------------------------------------------
+  function render() {
+    const f = document.activeElement, id = f && f.id, key = f && f.dataset && f.dataset.act ? [f.dataset.act, f.dataset.arg] : null, sel = f && f.selectionStart, end = f && f.selectionEnd, sc = $('#dlg').scrollTop;
+    if (S.tab === 'mod' && !M) { const m = PM.newMod(); PM.addPack(m, P.id); if (P.by) m.author = P.by; D.mods.push(m); D.mod = m.id; bind(); save(); }
+    $('#tools').innerHTML = btn('undo', 'Undo', 'small grey', '', undo.length ? '' : 'disabled') + btn('redo', 'Redo', 'small grey', '', redo.length ? '' : 'disabled');
+    $('#tabs').innerHTML = TABS.map(([k, l]) => btn('tab', `${l}<i></i>`, '', k, k === S.tab ? 'aria-current="step"' : '')).join('');
+    $('#main').innerHTML = (S.tab === 'mod' ? '' : strip()) + tabs[S.tab]();
+    const d = $('#dlg');
+    if (S.dialog) {
+      $('#dlg-body').innerHTML = dialogs[S.dialog.kind](); if (!d.open) d.showModal(); else d.scrollTop = sc;
+      d.querySelectorAll('canvas[data-cell]').forEach(c => { drawPiece(c, S.dialog.cells[c.dataset.cell]); });
+      drawCrop(); drawCut();
+    }
+    snapSoon();
+    const back = id ? document.getElementById(id) : key && [...document.querySelectorAll(`[data-act="${key[0]}"]`)].find(x => x.dataset.arg === key[1]);
+    if (back && back !== document.activeElement) { back.focus({ preventScroll: true }); if (sel != null && back.setSelectionRange && back.type === 'text' || back.tagName === 'TEXTAREA') try { back.setSelectionRange(sel, end); } catch { /* not a text field */ } }
+  }
+  const refresh = () => { document.querySelectorAll('[data-live]').forEach(e => { e.innerHTML = live[e.dataset.live](); }); snapSoon(); };
+  new ResizeObserver(snapSoon).observe($('#main')); new ResizeObserver(snapSoon).observe($('#dlg'));
+  const go = tab => { if (tab === 'mod') { const m = modOf(P); if (m) { D.mod = m.id; bind(); } } S.tab = tab; S.on = null; S.pick = null; S.edit = ''; if (S.dialog) { S.queue = []; S.dialog.back = null; closeDialog(); } else render(); window.scrollTo(0, 0); };
+  // Leaving a description puts it back to how the game shows it.
+  const closeEdit = () => { if (!S.edit) return; S.edit = ''; render(); };
+
+  // Motion copied from Card:draw and Game:update. Letters use CSS; these need two sines at once.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), hovs = document.getElementsByClassName('hov'), gems = document.getElementsByClassName('gem'); let lastTint = 0;
+  // Size, tilt and shift in percent of the card, the same as in runtime.js.
+  const MOVE = { still: () => [.07, 0, 0, 0], sway: t => [.07, .2 * Math.sin(2 * t), 0, 0], bounce: t => [.07, 0, 0, -6.54 * Math.abs(Math.sin(2.5 * t))], spin: t => [.07, 1.5 * t % (2 * Math.PI), 0, 0], pulse: t => [.08 + .08 * Math.sin(3 * t), 0, 0, 0], circle: t => [.07, 0, 4.39 * Math.cos(2 * t), 3.27 * Math.sin(2 * t)], hologram: t => [.14 + .04 * Math.sin(1.8 * t), .1 * Math.sin(1.219 * t), 0, 0] };
+  const pose = (els, s, r, t) => { for (const e of els) e.style.transform = (() => {
+      const sh = e.classList.contains('sh'), f = MOVE[(/ m-(\w+)/.exec(e.className) || [])[1]], [S1, R1, x, y] = f ? f(t) : [s, r, 0, 0];
+      return `translate(${x}%,${(sh ? 3.63 + 1.09 * Math.sin(1.8 * t) : y).toFixed(2)}%) rotate(${R1.toFixed(4)}rad) scale(${(1 + S1).toFixed(4)})`;
+    })(); };
+  const tick = ms => {
+    const t = calm.matches ? 0 : ms / 1000, f = t - Math.floor(t);
+    pose(hovs, .07 + .02 * Math.sin(1.8 * t), .05 * Math.sin(1.219 * t), t);
+    pose(gems, .05 + .05 * Math.sin(1.8 * t) + .07 * Math.sin(f * Math.PI * 14) * (1 - f) ** 3, .1 * Math.sin(1.219 * t) + .07 * Math.sin(t * Math.PI * 5) * (1 - f) ** 2, t);
+    if (ms - lastTint > 90) {
+      lastTint = ms; const r = document.documentElement.style, rgb = a => `rgb(${a.map(x => Math.round(Math.min(1, x) * 255)).join()})`, q = Math.sin(t * 1.3), a = .6 + .2 * q, b = .6 + .2 * (1 - q);
+      if (document.querySelector('[style*="edition)"]')) { r.setProperty('--dark-edition', rgb([a, Math.min(a, b), b])); r.setProperty('--edition', rgb([0, 6, 3].map(o => .7 + .2 * (1 + Math.sin(t * 1.5 + o))))); }
+    }
+    requestAnimationFrame(tick);
+  };
+
+  // ---- Cutting up a sheet by hand --------------------------------------
+  // A piece is {x, y, w, h, type, key, own}: x and y in sheet pixels, w and h in 1x pixels. "own" marks a choice made by hand.
+  const pieceSize = type => PM.TYPE[type] || { w: 71, h: 95 };
+  const drawPiece = (c, p) => { const d = S.dialog, w = p.w * d.scale, h = p.h * d.scale; c.width = w; c.height = h; c.getContext('2d').drawImage(d.c, p.x, p.y, w, h, 0, 0, w, h); };
+  // Cards a hovering layer can go over: the ones on the sheet, and the card the image was added to.
+  const hoverable = (d, i) => { const l = d.cells.filter((q, j) => j !== i && q.key && PM.canSoul(q.type, q.key)); return d.over && !l.some(q => q.type + ':' + q.key === d.over) ? [...l, { type: d.over.split(':')[0], key: d.over.split(':')[1] }] : l; };
+  // Pictures nobody has set yet carry on from the one before.
+  function reflow(d) {
+    let type = d.first, last = {}; if (d.from) last[type] = d.from - 1;
+    d.cells.forEach(p => {
+      if (!p.own) p.type = type;
+      const list = PM.TYPE[p.type === '+sticker' ? 'Stake' : p.type];
+      if (list) {
+        const l = list.cards, at = last[p.type] === undefined ? -1 : last[p.type];
+        if (!p.own || !p.key) p.key = (l[at + 1] || [''])[0];
+        if (!p.key) p.type = ''; else { last[p.type] = l.findIndex(x => x[0] === p.key); type = p.type; }
+      } else if (!p.type) p.key = '';
+    });
+    d.cells.forEach((p, i) => { if (p.type !== '+soul') return; const h = hoverable(d, i), ok = h.some(q => q.type + ':' + q.key === p.key), near = h.filter(q => { const j = d.cells.indexOf(q); return j >= 0 && j < i; }).pop() || h[0]; if (!ok) p.key = near ? near.type + ':' + near.key : ''; });
+  }
+  // Finds separate pictures on a sheet that isn't an even grid.
+  function islands(c, scale) {
+    const W = Math.floor(c.width / scale), H = Math.floor(c.height / scale); if (W * H > 9e6) return { cells: [], full: 0 };
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Uint8Array(W * H), out = []; let full = 0;
+    const solid = i => d[((Math.floor(i / W) * scale) * c.width + (i % W) * scale) * 4 + 3] > 20, small = PM.TYPE[S.type].w < 71 ? S.type : 'Tag';
+    for (let s = 0; s < W * H; s++) {
+      if (seen[s] || !solid(s)) continue; let x0 = W, x1 = 0, y0 = H, y1 = 0; const todo = [s]; seen[s] = 1;
+      while (todo.length) {
+        const i = todo.pop(), x = i % W, y = (i - x) / W; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [1, -1], [-1, 1]]) { const X = x + a, Y = y + b, j = Y * W + X; if (X >= 0 && Y >= 0 && X < W && Y < H && !seen[j] && solid(j)) { seen[j] = 1; todo.push(j); } }
+      }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1, tiny = w <= 34 && h <= 34, t = tiny ? PM.TYPE[small] : { w: 71, h: 95 };
+      if (w > t.w || h > t.h || Math.max(w / t.w, h / t.h) < (tiny ? .6 : .35)) continue;
+      if (w > t.w * .9 && h > t.h * .9) full++;
+      // Centre the frame on the picture's exact edges.
+      let l = c.width, r = 0, u = c.height, b = 0; for (let y = Math.max(0, (y0 - 1) * scale); y < Math.min(c.height, (y1 + 2) * scale); y++) for (let x = Math.max(0, (x0 - 1) * scale); x < Math.min(c.width, (x1 + 2) * scale); x++) if (d[(y * c.width + x) * 4 + 3] > 20) { l = Math.min(l, x); r = Math.max(r, x + 1); u = Math.min(u, y); b = Math.max(b, y + 1); }
+      const fit = (from, to, size, max) => Math.max(0, Math.min(max - size, Math.round((from + to - size) / 2)));
+      out.push({ x: fit(l, r, t.w * scale, c.width), y: fit(u, b, t.h * scale, c.height), w: t.w, h: t.h, ...(tiny && { type: small, own: true, key: '' }) });
+    }
+    out.sort((a, b) => Math.abs(a.y - b.y) > 20 * scale ? a.y - b.y : a.x - b.x); return { cells: out, full };
+  }
+  const gridSize = (c, scale) => [PM.TYPE[S.type], PM.TYPE.Joker, PM.TYPE.Tag, PM.TYPE.Stake].find(t => c.width % (t.w * scale) === 0 && c.height % (t.h * scale) === 0);
+  function openPieces(c, scale, from = '', to = '') {
+    const t = gridSize(c, scale); let cells = [];
+    if (t) for (let y = 0; y < c.height; y += t.h * scale) for (let x = 0; x < c.width; x += t.w * scale) { if (!PF.blank(PF.crop(c, x, y, t.w * scale, t.h * scale))) cells.push({ x, y, w: t.w, h: t.h }); }
+    else cells = islands(c, scale).cells;
+    const size = t || PM.TYPE.Joker, first = PM.TYPE[S.type].w === size.w && PM.TYPE[S.type].h === size.h ? S.type : PM.TYPES.find(x => x.w === size.w).id;
+    const d = { kind: 'pieces', c, scale, cells, at: 0, first, from: from && first === S.type ? PM.TYPE[first].cards.findIndex(x => x[0] === from) : 0 };
+    if (to) {
+      const [type, key] = to.split(':'); if (PM.canSoul(type, key)) d.over = to;
+      if (cells.length === 2 && d.over) { Object.assign(cells[0], { type, key, own: true }); Object.assign(cells[1], { type: '+soul', key: to, own: true }); }
+    }
+    // Card skin sheets often hold just the face cards, with or without the ace, one suit per row.
+    const ranks = S.type === 'Skin' && t && t.w === 71 && { 3: 'JQK', 4: 'JQKA', 13: '23456789TJQKA' }[c.width / 71 / scale], rows = c.height / 95 / scale;
+    if (ranks && (rows === 1 || rows === 4)) cells.forEach(p => Object.assign(p, { type: 'Skin', key: (rows === 4 ? 'HCDS'[p.y / 95 / scale] : (from || 'H')[0]) + '_' + ranks[p.x / 71 / scale], own: true }));
+    // Coming from a card, go back to it afterwards.
+    const o = S.dialog, back = o && (o.kind === 'card' ? o : o.back && o.back.kind === 'card' ? o.back : null); if (o && o.url) URL.revokeObjectURL(o.url); d.back = back; reflow(d); openDialog(d);
+  }
+  // Which scale a home-made sheet was drawn at, or 0 when it doesn't look like a sheet.
+  function sheetScale(c) {
+    const s = [2, 1].filter(x => gridSize(c, x)); if (s.length) return s.length === 2 ? (looksSmall(c, gridSize(c, 1)) && !(c.width === 142 && c.height === 190) ? 1 : 2) : s[0];
+    const a = islands(c, 2), b = islands(c, 1); return Math.max(a.cells.length, b.cells.length) < 2 || !(a.full + b.full) ? 0 : b.full > a.full ? 1 : 2;
+  }
+  const cutView = () => { const d = S.dialog, e = $('#cut'); return e && d && d.kind === 'pieces' ? { d, e, g: e.getContext('2d') } : null; };
+  function drawCut() {
+    const v = cutView(); if (!v) return; const { d, e, g } = v, W = d.c.width, H = d.c.height; e.width = W; e.height = H; e.style.maxWidth = W * (d.scale === 1 ? 2 : 1) + 'px'; e.style.aspectRatio = W + '/' + H;
+    const k = W / (e.getBoundingClientRect().width || W); g.fillStyle = '#223033'; g.fillRect(0, 0, W, H); g.drawImage(d.c, 0, 0); g.font = `${18 * k}px m6x11`; g.textBaseline = 'top';
+    d.cells.forEach((p, i) => { const on = i === d.at; g.lineWidth = (on ? 4 : 2) * k; g.strokeStyle = on ? '#ffb03b' : p.type ? '#fff' : '#8fa3a8'; g.strokeRect(p.x + g.lineWidth / 2, p.y + g.lineWidth / 2, p.w * d.scale - g.lineWidth, p.h * d.scale - g.lineWidth); const n = String(i + 1), w = g.measureText(n).width + 8 * k; g.fillStyle = on ? '#8a5600' : '#1e2b2d'; g.fillRect(p.x, p.y, w, 20 * k); g.fillStyle = '#fff'; g.fillText(n, p.x + 4 * k, p.y + k); });
+  }
+  const showPiece = () => { const e = document.querySelector('.piece.at'); if (e) e.scrollIntoView({ block: 'nearest' }); };
+  const addPiece = (x, y) => { const d = S.dialog, last = d.cells.filter(p => PM.TYPE[p.type]).pop(), t = pieceSize(last ? last.type : d.first), w = t.w * d.scale, h = t.h * d.scale; d.cells.push({ x: Math.round(Math.max(0, Math.min(d.c.width - w, x - w / 2))), y: Math.round(Math.max(0, Math.min(d.c.height - h, y - h / 2))), w: t.w, h: t.h }); d.at = d.cells.length - 1; reflow(d); render(); showPiece(); };
+
+  // ---- Bringing art in -------------------------------------------------
+  const STICKER_SPOT = { stake_white: [1, 0], stake_red: [2, 0], stake_green: [3, 0], stake_black: [0, 1], stake_blue: [4, 0], stake_purple: [1, 1], stake_orange: [2, 1], stake_gold: [3, 1] };
+  // Is this a grid of 1x cards rather than 2x ones? Card corners are see-through, so look at
+  // the corners of every 1x cell: on a 2x sheet, half of those land in the middle of a card.
+  const looksSmall = (c, t) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let clear = 0, n = 0;
+    for (let y = 0; y < c.height; y += t.h) for (let x = 0; x < c.width; x += t.w) for (const [a, b] of [[0, 0], [t.w - 1, 0], [0, t.h - 1], [t.w - 1, t.h - 1]]) { n++; if (d[((y + b) * c.width + x + a) * 4 + 3] < 128) clear++; }
+    return clear / n > .9;
+  };
+  const pick = (accept, multiple, f) => { const i = $('#picker'); i.value = ''; i.accept = accept; i.multiple = multiple; i.onchange = () => i.files.length && f([...i.files]); i.click(); };
+  const size = field => field === 'sticker' ? { w: 71, h: 95 } : PM.TYPE[S.dialog && S.dialog.type || S.type];
+
+  // Reads one picture meant for one card: plain, card + hovering layer, or animation strip.
+  function single(c, t, type, field) {
+    for (const s of [2, 1]) {
+      const w = t.w * s, h = t.h * s;
+      if (c.width === w && c.height === h) return { art: PF.art(c, s), scale: s };
+      if (type === 'Blind' && field === 'art' && c.height === h && c.width % w === 0) return { art: PF.art(c, s, c.width / w), scale: s };
+    }
+    if (field === 'art' && PM.CAN_SOUL.includes(type)) for (const s of [2, 1]) {
+      const w = t.w * s, h = t.h * s;
+      if (c.width === w * 2 && c.height === h) return { art: PF.art(PF.crop(c, 0, 0, w, h), s), soul: PF.art(PF.crop(c, w, 0, w, h), s), scale: s };
+      if (c.width === w && c.height === h * 2) return { art: PF.art(PF.crop(c, 0, 0, w, h), s), soul: PF.art(PF.crop(c, 0, h, w, h), s), scale: s };
+    }
+    return null;
+  }
+  // A 2x sticker sheet is the same size as a 1x tarot sheet, so the open tab breaks the tie.
+  const findSheet = c => {
+    const hits = []; for (const s of [1, 2]) for (const t of PM.TYPES) if (c.width === t.w * t.cols * s && c.height === t.h * t.rows * s) hits.push({ file: t.file, scale: s, type: t.id });
+    const stick = S.type === 'Stake' && hits.find(h => h.type === 'Sticker');
+    return hits.find(h => h.type === S.type) || stick || hits[0] || null;
+  };
+
+  function openSheet(imgs, file) {        // imgs: [{c, scale}]
+    const parts = PM.TYPES.filter(t => t.file === file).map(t => ({ type: t.id, label: t.label, on: t.id === S.type }));
+    if (file === 'Enhancers.png') parts.push({ gem: true, label: "The Soul's hovering gem", on: S.type === 'Spectral' });
+    if (file === 'stickers.png') parts.push({ stakes: true, label: 'Stake stickers on Jokers', on: S.type === 'Stake' });
+    if (!parts.some(p => p.on)) parts.forEach(p => { p.on = !!p.type; });
+    imgs[0].c.toBlob(b => openDialog({ kind: 'sheet', imgs, file, parts, skip: true, mode: 'replace', url: URL.createObjectURL(b) }));
+  }
+  function takeSheet(d) {
+    let n = 0; const main = d.imgs[d.imgs.length - 1];
+    const cell = (t, x, y, w = t.w, h = t.h) => {
+      const m = PF.crop(main.c, x * w * main.scale, y * h * main.scale, w * main.scale, h * main.scale); if (PF.blank(m)) return null;
+      const o = d.imgs.reduce((a, i) => ({ ...a, ...PF.art(i === main ? m : PF.crop(i.c, x * w * i.scale, y * h * i.scale, w * i.scale, h * i.scale), i.scale) }), {});
+      return { o, m };
+    };
+    const isOriginal = (type, x, y, m) => { if (!d.skip || !PF.game) return false; const o = PF.original(type, x, y, type === 'Skin' && d.mode !== 'new' && (setsOf('Skin').find(s => s.id === S.set) || setsOf('Skin')[0] || {}).hc); return PF.same(main.scale === 2 ? o : PF.crop(o, 0, 0, o.width, o.height, m.width, m.height), m); };
+    commit(() => {
+      for (const p of d.parts.filter(x => x.on)) {
+        if (p.gem) { const g = cell(PM.TYPE.Seal, 0, 1); if (g && !isOriginal('Seal', 0, 1, g.m)) { const s = ensure('Spectral'), i = PM.cardInfo('Spectral', 'c_soul'); put(s, 'c_soul', 'soul', g.o); if (!s.cards.c_soul.art && PF.game) put(s, 'c_soul', 'art', PF.art(PF.original('Spectral', i.x, i.y), 2)); n++; } continue; }
+        if (p.stakes) { const s = ensure('Stake'); for (const [k, [x, y]] of Object.entries(STICKER_SPOT)) { const g = cell(PM.TYPE.Sticker, x, y); if (g) { put(s, k, 'sticker', g.o, d.mode === 'other'); n++; } } continue; }
+        const t = PM.TYPE[p.type], had = setsOf(p.type).some(s => PM.artKeys(s).length), got = {};
+        for (const [k, , x, y, sx, sy] of t.cards) {
+          if (p.type === 'Blind') {
+            const f = t.cols, row = PF.crop(main.c, 0, y * t.h * main.scale, f * t.w * main.scale, t.h * main.scale); if (PF.blank(row)) continue;
+            const o0 = d.skip && PF.game && PF.crop(PF.game[t.file].img, 0, y * t.h * 2, f * t.w * 2, t.h * 2, row.width, row.height); if (o0 && PF.same(o0, row)) continue;
+            got[k] = { art: d.imgs.reduce((a, i) => ({ ...a, ...PF.art(i === main ? row : PF.crop(i.c, 0, y * t.h * i.scale, f * t.w * i.scale, t.h * i.scale), i.scale, f) }), {}) }; continue;
+          }
+          const a = cell(t, x, y), so = sx === undefined ? null : cell(t, sx, sy); if (!a && !(so && PM.CAN_SOUL.includes(p.type) && !isOriginal(p.type, sx, sy, so.m))) continue;
+          if (a && isOriginal(p.type, x, y, a.m) && (!so || isOriginal(p.type, sx, sy, so.m))) continue;
+          got[k] = { art: a && a.o, soul: so && so.o };
+        }
+        if (!Object.keys(got).length) continue;
+        let s = ensure(p.type); if (d.mode === 'new' && had) { s = variant(s); if (p.type === S.type) S.set = s.id; }
+        for (const [k, g] of Object.entries(got)) { if (g.art) put(s, k, 'art', g.art, d.mode === 'other'); if (g.soul) put(s, k, 'soul', g.soul, d.mode === 'other'); n++; }
+      }
+    });
+    closeDialog(); toast(n ? `Added ${n} ${n === 1 ? 'image' : 'images'}.` : 'Nothing new was found on that sheet.', !n);
+  }
+
+  // Everything dropped or chosen lands here. target is a card key, or '' for the whole tab.
+  async function take(files, target, field = 'art', keep = false) {
+    try {
+      const zip = files.find(f => /\.(zip|project)$/i.test(f.name)); if (zip) return openProject(zip);
+      const type = S.dialog && S.dialog.type || S.type, t = field === 'art' || field === 'soul' ? PM.TYPE[type] : size(field);
+      const imgs = []; for (const f of files) if (/^image\//.test(f.type) || /\.(png|webp|gif|jpe?g|bmp)$/i.test(f.name)) imgs.push({ name: f.name, c: await PF.fromFile(f) });
+      if (!imgs.length) return toast('Those aren\'t images. PNG files work best.', true);
+
+      if (target) {
+        const jobs = imgs.slice(0, 2).map(i => ({ ...i, r: single(i.c, t, type, field) }));
+        if (jobs.length === 2 && !(jobs[0].r && jobs[1].r && jobs[0].r.scale !== jobs[1].r.scale)) jobs.pop();
+        const j = jobs[0];
+        const cut = (field === 'art' || field === 'soul') && PM.canSoul(type, target), to = type + ':' + target;
+        // Card and hovering layer in one image: show both, so the artist can say which is which.
+        if (jobs.length === 1 && j.r && j.r.soul) return openPieces(j.c, j.r.scale, target, to);
+        if (!j.r && field === 'art' && !S.dialog) {
+          const sh = findSheet(j.c); if (sh) return openSheet([{ c: j.c, scale: sh.scale }], sh.file);
+          const s = sheetScale(j.c); if (s) return openPieces(j.c, s, target, to);
+        }
+        if (!j.r && cut && S.dialog) { const s = sheetScale(j.c); if (s) return openPieces(j.c, s, target, to); }
+        const d = S.dialog, add = (r, more) => { const s = d && byId(d.set) || ensure(type); if (d) d.set = s.id; put(s, target, field, r.art, more); if (r.soul) put(s, target, 'soul', r.soul, more); };
+        if (!j.r) return openCrop(j, t, { art: PM.cardInfo(type, target).name, soul: 'A hovering layer', sticker: 'A sticker' }[field], c => commit(() => add({ art: PF.art(c, 2) }, keep)), { sheet: field === 'art' && !S.dialog || cut, to });
+        commit(() => jobs.forEach((x, n) => add(x.r, keep || n > 0)));
+        if (j.r.soul && PM.canSoul(type, target)) toast('The second half was added as a hovering layer.');
+        return;
+      }
+
+      const sheets = imgs.map(i => ({ ...i, sh: findSheet(i.c) })).filter(i => i.sh);
+      if (sheets.length) {
+        const a = sheets[0], b = sheets.find(x => x !== a && x.sh.file === a.sh.file && x.sh.scale !== a.sh.scale);
+        if (sheets.length > (b ? 2 : 1)) toast('Add one sheet at a time. Starting with the first.');
+        return openSheet([a, b].filter(Boolean).map(x => ({ c: x.c, scale: x.sh.scale })).sort((x, y) => x.scale - y.scale), a.sh.file);
+      }
+      const plain = s => PM.slug(s.replace(/\.[^.]+$/, '')).replace(/_?(1x|2x)$/, '').replace(/_original$/, ''), done = [], lost = [];
+      for (const i of imgs) {
+        const n = plain(i.name); let ct; const card = [t, ...PM.TYPES].map(x => { const c = x.cards.find(([k, l]) => k.toLowerCase() === n || k.replace(/^[a-z]+_/, '').toLowerCase() === n || PM.slug(l) === n || PM.slug(l).replace(/^the_/, '') === n.replace(/^the_/, '')); if (c) ct = ct || x.id; return c; }).find(Boolean);
+        card ? done.push([card[0], i, ct]) : lost.push(i);
+      }
+      if (imgs.length === 1 && lost.length) {
+        const s = sheetScale(imgs[0].c); if (s) return openPieces(imgs[0].c, s, (t.cards.find(([k]) => !(cur() && cur().cards[k])) || t.cards[0])[0]);
+      }
+      if (imgs.length === 1 && done.length) { const [k, i, y] = done[0], r = single(i.c, PM.TYPE[y], y, 'art'); if (r && r.soul) { S.type = y; return openPieces(i.c, r.scale, k, y + ':' + k); } }
+      // Wrong sizes are fitted by hand, one after another.
+      const good = [], odd = []; for (const [k, i, y] of done) { const r = single(i.c, PM.TYPE[y], y, 'art'); r ? good.push([k, r, y]) : odd.push([k, i, y]); }
+      if (imgs.length === 1 && lost.length) odd.push(['', lost.pop(), type]);
+      if (good.length) { commit(() => { const seen = {}; for (const [k, r, y] of good) { const s = ensure(y); put(s, k, 'art', r.art, seen[k]); if (r.soul) put(s, k, 'soul', r.soul, seen[k]); seen[k] = 1; } }); toast(`Added ${plural(good.length, 'image')}.`); }
+      if (lost.length) toast(`${lost.length === 1 ? `"${lost[0].name}" doesn't match any name in the game` : `${lost.length} files don't match any names in the game`}. Drop ${lost.length === 1 ? 'it' : 'each one'} where it belongs instead.`, !good.length);
+      const place = odd.map(([k, i, y]) => () => openCrop(i, PM.TYPE[y], k ? PM.cardInfo(y, k).name : `A ${noun(y)}`, (c, key) => commit(() => put(ensure(y), k || key, 'art', PF.art(c, 2))), k ? { sheet: imgs.length === 1 } : { choose: y, key: '', sheet: true }));
+      if (place.length) { S.queue.push(...place.slice(1)); place[0](); }
+    } catch (e) { console.error(e); toast(e.message || 'That file could not be read.', true); }
+  }
+
+  const validProject = o => o && Array.isArray(o.sets) && o.sets.every(s => PM.TYPE[s.type] && s.cards && typeof s.cards === 'object');
+  // Only data-URL pictures and known cards are kept from an opened file.
+  const str = s => typeof s === 'string' ? s : '';
+  const img = i => i && typeof i === 'object' && [i.a, i.b].some(Boolean) && [i.a, i.b].every(x => !x || /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x)) ? { ...(i.a && { a: i.a }), ...(i.b && { b: i.b }), ...(i.f > 1 && { f: Math.min(200, i.f | 0) }) } : null;
+  function cleanPack(o) {
+    const n = PM.newPack(), ids = {}; n.name = str(o.name); n.packText = str(o.packText); n.dynamicIcon = !!o.dynamicIcon; n.by = str(o.by);
+    n.sets = o.sets.map(s => { const x = PM.newSet(s.type, str(s.name)); ids[s.id] = x.id; Object.assign(x, { on: !!s.on, group: str(s.group), iconKey: str(s.iconKey), iconArt: img(s.iconArt) });
+      if (s.type === 'Skin') Object.assign(x, { of: str(s.of), look: str(s.look), hc: !!s.hc, colours: Object.fromEntries(PM.SUITS.map(([k]) => [k, PM.hex((s.colours || {})[k], '')]).filter(e => e[1])) });
+      for (const [k, c] of Object.entries(s.cards)) if (PM.cardInfo(s.type, k) && c) { const y = {}; for (const f of ['art', 'soul', 'sticker']) { const i = img(c[f]); if (i) y[f] = i; } for (const f of ['name', 'text', 'badge', 'badgeColour', 'colour', 'move']) if (str(c[f])) y[f] = c[f]; if (c.nomark) y.nomark = true; x.cards[k] = y; } return x; });
+    for (const x of n.sets) if (x.of) x.of = ids[x.of] || '';
+    n.iconSet = ids[o.iconSet] || ''; return PM.normalise(n);
+  }
+  function cleanMod(o, ids) {
+    const n = PM.newMod(); for (const k of Object.keys(n)) if (typeof n[k] === 'string' && k !== 'id' && str(o[k])) n[k] = o[k];
+    n.modicon = img(o.modicon); for (const x of Array.isArray(o.packs) ? o.packs : []) if (x && ids[x.id] && /^pack(_\d+)?$/.test(x.key) && !n.packs.some(y => y.key === x.key)) n.packs.push({ id: ids[x.id], key: x.key }); return n;
+  }
+  // Opened files are always added next to what's already here, never over it.
+  async function openProject(file) {
+    try {
+      let txt; if (/\.zip$/i.test(file.name)) { const z = await PF.unzip(file), k = Object.keys(z).find(n => n.endsWith('pack-maker.project')); if (!k) throw new Error('That zip wasn\'t made here, so it can\'t be opened as a project. You can still add its sheets one by one.'); txt = PF.text(await z[k]()); } else txt = await file.text();
+      let o = JSON.parse(txt); if (o && o.v === 1 && validProject(o)) o = PM.fromV1(o);
+      if (!o || !Array.isArray(o.packs) || !o.packs.length || !o.packs.every(validProject)) throw 0;
+      const ids = {}, packs = o.packs.map(x => { const n = cleanPack(x); ids[x.id] = n.id; return n; }), mod = o.mod && typeof o.mod === 'object' ? cleanMod(o.mod, ids) : null;
+      if (S.dialog) { S.queue = []; S.dialog.back = null; closeDialog(); }
+      commit(() => { dropBlank(); D.packs.push(...packs); if (mod && mod.packs.length) D.mods.push(mod); D.pack = packs[0].id; D.mod = mod ? mod.id : ''; S.set = ''; }, true); S.type = P.sets[0] ? P.sets[0].type : S.type; go('cards'); toast(`Opened ${packs.length > 1 ? packs.length + ' packs' : `"${P.name || 'Unnamed pack'}"`}.`);
+    } catch (e) { toast(e && e.message && !(e instanceof SyntaxError) ? e.message : 'That project file could not be opened.', true); }
+  }
+  const blankPack = p => !p.sets.length && !p.name && !p.packText;
+  const dropBlank = () => { const gone = D.packs.filter(blankPack).map(p => p.id); D.packs = D.packs.filter(p => !gone.includes(p.id)); D.mods.forEach(m => { m.packs = m.packs.filter(x => !gone.includes(x.id)); }); D.mods = D.mods.filter(m => m.packs.length); };
+  const editPack = id => { D.pack = id; D.mod = ''; bind(); S.set = ''; S.find = ''; if (P.sets[0]) S.type = P.sets[0].type; save(); };
+  const saveCanvas = (c, name) => c.toBlob(b => PF.save(b, name));
+  const code = () => (S.code === 'json' ? PM.buildJson : S.code === 'loc' ? PM.buildLoc : PM.buildLua)(bundle());
+
+  // ---- Actions ---------------------------------------------------------
+  const A = {
+    tab: go, close: () => { tidyDialog(); closeDialog(); }, yes: () => { const f = S.dialog.go; closeDialog(); f(); },
+    undo: () => step(undo, redo), redo: () => step(redo, undo), goto: arg => { const [tab, id] = arg.split('|'); if (id) editPack(id); go(tab); },
+    library: () => openDialog({ kind: 'packs' }), openpack: id => { if (id !== D.pack) editPack(id); go('cards'); },
+    newpack: () => { const old = D.packs.find(blankPack); if (old) editPack(old.id); else commit(() => { const p = PM.newPack(); D.packs.push(p); D.pack = p.id; D.mod = ''; S.set = ''; }); go('cards'); },
+    copypack: id => commit(() => { const p = D.packs.find(x => x.id === id), n = { ...clone(p), id: PM.newId(), name: (p.name || 'Unnamed pack') + ' copy' }; D.packs.splice(D.packs.indexOf(p) + 1, 0, n); }, true),
+    savepack: id => { const p = D.packs.find(x => x.id === id); PF.save(new Blob([PF.project([p])], { type: 'application/json' }), (PM.slug(p.name) || 'pack') + '.project'); toast('Pack saved to your downloads.'); },
+    delpack: id => { const p = D.packs.find(x => x.id === id), f = () => { commit(() => { D.packs = D.packs.filter(x => x.id !== id); D.mods.forEach(m => { m.packs = m.packs.filter(x => x.id !== id); }); D.mods = D.mods.filter(m => m.packs.length); S.set = ''; }, true); toast('Pack deleted. You can undo it until you close this page.'); }; blankPack(p) ? f() : confirm(`Delete "${p.name || 'Unnamed pack'}"?`, 'This removes the pack and all its art from this browser.', 'Delete', f); },
+    mod: id => { D.mod = id; bind(); S.edit = ''; save(); render(); },
+    newmod: () => commit(() => { const m = PM.newMod(), last = D.mods[D.mods.length - 1]; if (last) m.author = last.author; D.mods.push(m); D.mod = m.id; }),
+    delmod: () => confirm(`Delete the mod "${PM.modName(bundle())}"?`, 'Your packs stay. Only the mod\'s own details are removed. You can undo it.', 'Delete', () => commit(() => { D.mods = D.mods.filter(m => m !== D.mods.find(x => x.id === D.mod)); D.mod = ''; })),
+    modpack: id => commit(() => { M.packs.some(x => x.id === id) ? M.packs = M.packs.filter(x => x.id !== id) : PM.addPack(M, id); }),
+    open: () => pick('.project,.zip', false, f => openProject(f[0])),
+    rfedit: id => { S.edit = id; render(); const e = document.getElementById(id); e.focus(); e.setSelectionRange(e.value.length, e.value.length); },
+    fmt: arg => {
+      const [id, k, v] = arg.split('|'), e = document.getElementById(id), a = e.selectionStart, b = e.selectionEnd; if (a === b) { toast('Select the text you want to change first.'); return e.focus(); }
+      const r = PT.apply(e.value, a, b, PT.EDIT[k](v)); if (!r) return; mark(); typing = e; e.value = r.text; e.dispatchEvent(new Event('input', { bubbles: true })); e.focus(); e.setSelectionRange(r.from, r.to);
+    },
+    textx: () => commit(() => { delete dcard().text; tidy(dset(), S.dialog.key); S.edit = ''; }),
+    modicon: () => pick('image/*', false, async f => { try { const c = await PF.fromFile(f[0]), s = [1, 2].find(s => c.width === 34 * s && c.height === 34 * s), use = art => commit(() => { M.modicon = art; }); s ? use(PF.art(c, s)) : openCrop({ name: f[0].name, c }, { w: 34, h: 34 }, 'The Mods menu icon', o => use(PF.art(o, 2))); } catch (e) { toast(e.message, true); } }), modiconx: () => commit(() => { M.modicon = null; }),
+    type: k => { S.type = k; S.set = ''; S.find = ''; S.pick = null; render(); }, set: k => { S.set = k; S.pick = null; render(); }, show: k => { S.show = k; render(); }, goset: k => { S.type = byId(k).type; S.set = k; go('cards'); },
+    variant: id => { let n; commit(() => { n = variant(byId(id)); S.set = n.id; S.type = n.type; }); toast(`Add art to "${n.name}". Players can switch between your ${PM.isSkin(n) ? 'skins' : 'variants'}.`); go('cards'); },
+    version: id => { commit(() => { const n = version(byId(id)); S.set = n.id; S.type = 'Skin'; }); toast('Now add the cards for these colours.'); go('cards'); },
+    hc: id => commit(() => { const s = byId(id); s.hc = !s.hc; }), suitx: id => commit(() => { byId(id).colours = {}; }),
+    nomark: () => commit(() => { const c = dcard(); c.nomark = !c.nomark; }), colourx: () => commit(() => { delete dcard().colour; }), addlayer: () => { S.dialog.layer = S.dialog.key; render(); },
+    delset: id => { const s = byId(id), n = Object.keys(s.cards).length, f = () => commit(() => { P.sets = P.sets.filter(x => x !== byId(id)); S.set = ''; }); n ? confirm(`Delete "${s.name}"?`, `This removes ${plural(n, 'card')}. You can undo it.`, 'Delete', f) : f(); },
+    pickmode: () => { S.pick = S.pick ? null : new Set(); render(); }, picktoggle: k => { S.pick.has(k) ? S.pick.delete(k) : S.pick.add(k); render(); },
+    pickall: () => { S.pick = new Set(Object.entries(cur().cards).filter(([, c]) => c.art || c.soul || c.sticker).map(([k]) => k)); render(); },
+    pickclear: () => { const n = S.pick.size; commit(() => { const s = cur(); for (const k of S.pick) { const c = s.cards[k]; if (c) { delete c.art; delete c.soul; delete c.sticker; tidy(s, k); } } S.pick = null; }); toast(`Removed art from ${plural(n, 'card')}. You can undo it.`); },
+    pick: () => pick('image/*', true, f => take(f, '')),
+    edit: arg => { const [set, key] = arg.split('|'); openDialog({ kind: 'card', set, key, type: set ? byId(set).type : S.type }); },
+    step: n => { const d = S.dialog, l = PM.TYPE[d.type].cards, k = l[l.findIndex(x => x[0] === d.key) + +n]; if (k) { tidyDialog(); d.key = k[0]; S.edit = ''; render(); } },
+    art: f => pick('image/*', true, x => take(x, S.dialog.key, f)), artx: f => commit(() => { delete dcard()[f]; if (f === 'art') delete dcard().nomark; delete dcard()[f === 'soul' ? 'move' : f === 'art' ? 'colour' : '']; tidy(dset(), S.dialog.key); }),
+    origart: () => commit(() => { const d = S.dialog, i = PM.cardInfo(d.type, d.key); put(dset(), d.key, 'art', PF.art(PF.original(d.type, i.x, i.y), 2)); }),
+    size: f => { const want = dcard()[f].a ? 2 : 1; pick('image/*', false, async x => { try { const c = await PF.fromFile(x[0]), z = size(f), n = dcard()[f].f || 1; if (c.width !== z.w * want * n || c.height !== z.h * want) return toast(`The ${want}x image needs to be ${z.w * want * n} × ${z.h * want} pixels.`, true); commit(() => put(dset(), S.dialog.key, f, PF.art(c, want, n), true)); } catch (e) { toast(e.message, true); } }); },
+    clearcard: () => commit(() => { delete dset().cards[S.dialog.key]; S.edit = ''; }),
+    saveorig: arg => { const [n, f] = arg.split('|'), d = S.dialog, i = PM.cardInfo(d.type, d.key), t = PM.TYPE[d.type], at = f === 'soul' ? i.soul : i, w = d.type === 'Blind' ? t.w * t.cols : t.w; saveCanvas(PF.crop(PF.sheetOf(at.from || d.type, dset() && dset().hc).img, at.x * t.w * 2, at.y * t.h * 2, w * 2, t.h * 2, w * n, t.h * n), `${d.key}${f === 'soul' ? ' hovering' : ''} original ${n}x.png`); },
+    saveart: async arg => { const [n, f] = arg.split('|'), z = size(f), key = S.dialog.key; saveCanvas(await PF.sized(dcard()[f], z.w, z.h, +n), `${key}${f === 'art' ? '' : f === 'soul' ? ' hovering' : ' sticker'} ${n}x.png`); },
+    part: i => { const p = S.dialog.parts[i]; p.on = !p.on; render(); }, skip: () => { S.dialog.skip = !S.dialog.skip; render(); }, mode: k => { S.dialog.mode = k; render(); }, sheetgo: () => takeSheet(S.dialog),
+    flip: () => { const d = S.dialog, b = d.back; openPieces(d.c, 3 - d.scale, '', d.over || ''); S.dialog.back = b; },
+    ownlayout: () => { const i = S.dialog.imgs[S.dialog.imgs.length - 1]; openPieces(i.c, i.scale); }, cropsheet: () => { const { c, to } = S.dialog; openPieces(c, sheetScale(c) || (islands(c, 1).cells.length > islands(c, 2).cells.length ? 1 : 2), to ? to.split(':')[1] : '', to || ''); },
+    addpiece: () => { const d = S.dialog; addPiece(d.c.width / 2, d.c.height / 2); },
+    piecesgo: () => {
+      const d = S.dialog, got = {}; let empty = 0;
+      commit(() => {
+        const use = d.cells.filter(p => p.type && p.key).map(p => ({ p, c: PF.crop(d.c, p.x, p.y, p.w * d.scale, p.h * d.scale) })).filter(x => !PF.blank(x.c) || void empty++);
+        for (const { p, c } of use) {
+          const a = PF.art(c, d.scale), soul = p.type === '+soul' && p.key.split(':'), type = soul ? soul[0] : p.type === '+sticker' ? 'Stake' : p.type;
+          put(ensure(type), soul ? soul[1] : p.key, soul ? 'soul' : p.type === '+sticker' ? 'sticker' : 'art', a); got[type] = (got[type] || 0) + 1;
+        }
+      });
+      const types = Object.keys(got); if (types.length && !got[S.type]) { S.type = types[0]; S.set = ''; }
+      closeDialog(); const n = Object.values(got).reduce((a, b) => a + b, 0); toast(`Added ${plural(n, 'picture')}${types.length > 1 ? ' to ' + types.map(t => PM.TYPE[t].label).join(', ') : ''}.${empty ? ` ${plural(empty, 'empty frame')} skipped.` : ''}`);
+    },
+    cropset: how => { cropTo(S.dialog, how); drawCrop(); }, cropsmooth: () => { S.dialog.smooth = !S.dialog.smooth; render(); },
+    cropgo: () => { const d = S.dialog, c = PF.place(d.c, d.w, d.h, d); if (PF.blank(c)) return toast('The image is outside the frame. Drag it back in first.', true); d.done(c, d.key); closeDialog(); },
+    starton: id => commit(() => { const s = byId(id); s.on = !s.on; }), choose: id => commit(() => { const s = byId(id); P.sets.forEach(x => { if (x.group === s.group) x.on = x === s; }); }),
+    mix: id => commit(() => { const s = byId(id); if (s.group) { s.group = ''; s.on = true; } else { const others = setsOf(s.type).filter(x => x !== s); s.group = s.type; s.on = false; if (!others.some(x => x.group)) others[0].group = s.type; } }),
+    icon: id => { const s = id === 'pack' ? byId(PM.malverkIcon(PM.orderedSets(P).map(s => ({ id: s.id, display: PM.isIconVariant(P, s) })), S.on || new Set(PM.usable(P).filter(s => PM.startsOn(P, s)).map(s => s.id)), P.dynamicIcon)) : byId(id); openDialog({ kind: 'icon', set: s.id, pack: id === 'pack' }); },
+    icontype: t => commit(() => { const s = PM.usable(P).find(x => x.type === t && PM.startsOn(P, x)) || PM.usable(P).find(x => x.type === t); P.iconSet = s.id; S.dialog.set = s.id; }),
+    iconkey: k => commit(() => { dset().iconKey = k; }), iconartx: () => commit(() => { dset().iconArt = null; }),
+    iconart: () => pick('image/*', false, async f => { try { const s = dset(), id = s.id, c = await PF.fromFile(f[0]), t = PM.TYPE[s.type], r = single(c, t, s.type, 'icon'), use = art => commit(() => { byId(id).iconArt = art; }); r ? use(r.art) : openCrop({ name: f[0].name, c }, t, 'The icon', o => use(PF.art(o, 2))); } catch (e) { toast(e.message, true); } }),
+    copy: id => commit(() => { variant(byId(id), true); }), dynamic: () => commit(() => { P.dynamicIcon = !P.dynamicIcon; }),
+    try: id => { S.on.has(id) ? S.on.delete(id) : S.on.add(id); refresh(); },
+    code: k => { S.code = k; render(); }, copycode: async () => { try { await navigator.clipboard.writeText(code()); toast('Copied.'); } catch { toast('Your browser blocked copying. Select the code and copy it by hand.', true); } },
+    download: async () => { const b = $('[data-act=download]'); b.disabled = true; b.textContent = 'Packing...'; try { PF.save(PF.zip(await PF.packFiles(bundle(), true)), PM.idOf(bundle()) + '.zip'); toast('Your mod is in your downloads.'); } catch (e) { console.error(e); toast('Something went wrong while packing: ' + e.message, true); } render(); },
+    template: arg => { const n = parseInt(arg), t = PM.TYPE[S.type], hc = t.file2 && cur() && cur().hc, g = PF.sheetOf(t.id, hc).img, w = g.naturalWidth, h = g.naturalHeight; saveCanvas(PF.crop(g, 0, 0, w, h, w / 2 * n, h / 2 * n), (hc ? t.file2 : t.file).replace('.png', ` ${n}x.png`)); },
+    ownsheet: async arg => { const n = parseInt(arg), s = cur(); saveCanvas(await PF.fullSheet(s, n), `${PM.slug(s.name) || 'sheet'} ${n}x.png`); }
+  };
+  const dialogSet = () => { let s = dset(); if (!s) { s = ensure(S.dialog.type); S.dialog.set = s.id; } return s; };
+  const tidyDialog = () => { const s = S.dialog && S.dialog.kind === 'card' && dset(); if (s) tidy(s, S.dialog.key); };
+
+  // ---- Events ----------------------------------------------------------
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'), inside = e.target.closest('.rf'), was = S.edit; if (b && !b.disabled) A[b.dataset.act](b.dataset.arg);
+    if (was && was === S.edit && !inside) closeEdit();
+  });
+  // Formatting buttons leave the selection alone.
+  document.addEventListener('mousedown', e => { byKey = false; if (e.target.closest('[data-act=fmt]')) e.preventDefault(); });
+  let byKey = false; document.addEventListener('keydown', () => { byKey = true; }, true);
+  let typing = null;
+  document.addEventListener('focusin', e => { typing = null; if (byKey && S.edit && !e.target.closest('.rf')) closeEdit(); });
+  document.addEventListener('input', e => {
+    const t = e.target, d = t.dataset;
+    if ('find' in d) { S.find = t.value; return refresh(); }
+    if ('findpack' in d) return document.querySelectorAll('[data-packrow]').forEach(e => { e.hidden = !e.dataset.packrow.includes(t.value.trim().toLowerCase()); });
+    if ('zoom' in d) return cropZoom(S.dialog, S.dialog.base * 2 ** (t.value / 25));
+    if (!(d.bind || d.hex || d.card || d.cardhex || d.setname || d.setlook || d.suit)) return;
+    if (typing !== t) { mark(); typing = t; }
+    if (t.tagName === 'TEXTAREA') t.previousElementSibling.innerHTML = PT.hiText(t.value) + '\n';
+    if (d.bind) {
+      const [o, k] = d.bind.startsWith('mod:') ? [M, d.bind.slice(4)] : [P, d.bind]; o[k] = t.value;
+      // The Mods menu description follows the pack's until it says something else.
+      if (k === 'desc' && t.value.trim() === PM.modText({ ...bundle(), mod: { ...M, desc: '' } }).trim()) M.desc = '';
+    } else if (d.hex) M[d.hex] = t.value.slice(1).toUpperCase();
+    else if (d.setname) { P.sets.forEach(s => { if (s.id === d.setname || s.of === d.setname) s.name = t.value; }); document.querySelectorAll(`[data-setlabel="${d.setname}"]`).forEach(e => { e.textContent = t.value; }); }
+    else if (d.setlook) byId(d.setlook).look = t.value;
+    else if (d.suit) { const s = cur(); s.colours = { ...s.colours, [d.suit]: t.value.slice(1).toUpperCase() }; }
+    else {
+      // Going back to the original value counts as no change.
+      const c = cardOf(dialogSet(), S.dialog.key), o = PM.original(S.dialog.type, S.dialog.key) || {}, k = d.card || d.cardhex, v = d.card ? t.value : t.value.slice(1).toUpperCase();
+      if (!v.trim() || (k !== 'name' && v.trim() === String(o[k] || '').trim())) delete c[k]; else c[k] = v;
+      if (k === 'text') t.closest('.rf').querySelector('.rf-warn').innerHTML = warnText('d-text', v);
+    }
+    save(); refresh();
+  });
+  document.addEventListener('change', e => {
+    const t = e.target, d = t.dataset;
+    if (d.setlook || d.suit || d.cardhex === 'colour') return render();
+    if ('ptype' in d) { const x = S.dialog, p = x.cells[d.ptype], z = pieceSize(t.value); p.type = t.value; p.own = true; p.key = ''; if (t.value && (z.w !== p.w || z.h !== p.h)) { p.w = z.w; p.h = z.h; } x.at = +d.ptype; reflow(x); render(); }
+    else if ('pkey' in d) { const x = S.dialog, p = x.cells[d.pkey]; p.key = t.value; p.own = true; x.at = +d.pkey; reflow(x); render(); }
+    else if ('cropkey' in d) { S.dialog.key = t.value; render(); }
+    else if (d.fmtcolour) A.fmt(`${d.fmtcolour}|C|${t.value.slice(1).toUpperCase()}`);
+    else if (d.bind || d.hex) { const b = $('[data-act=download]'); if (b) { const stop = PM.check(bundle()).some(x => x.level === 'stop'); b.disabled = stop; b.classList.toggle('green', !stop); } }
+  });
+  document.addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.open) S.open[e.target.dataset.open] = e.target.open; }, true);
+  $('#dlg').addEventListener('cancel', e => { e.preventDefault(); tidyDialog(); closeDialog(); });
+  $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) { tidyDialog(); closeDialog(); } });
+  // Moving and resizing the picture in the crop screen.
+  // Moving frames on a home-made sheet.
+  let held = null; const cutAt = e => { const c = $('#cut'), r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  document.addEventListener('pointerdown', e => {
+    const piece = e.target.closest('[data-piece]'); if (piece && S.dialog && S.dialog.at !== +piece.dataset.piece) { document.querySelectorAll('.piece.at').forEach(x => x.classList.remove('at')); piece.classList.add('at'); S.dialog.at = +piece.dataset.piece; drawCut(); }
+    if (e.target.id !== 'cut') return; const d = S.dialog, [x, y] = cutAt(e), hit = p => p && x >= p.x && y >= p.y && x < p.x + p.w * d.scale && y < p.y + p.h * d.scale;
+    let i = hit(d.cells[d.at]) ? d.at : d.cells.findIndex(hit); if (i < 0) return addPiece(x, y);
+    d.at = i; const p = d.cells[i]; e.target.setPointerCapture(e.pointerId); held = { p, i, dx: x - p.x, dy: y - p.y, moved: false }; drawCut(); document.querySelectorAll('.piece').forEach((q, n) => q.classList.toggle('at', n === i)); showPiece();
+  });
+  const movePiece = (p, x, y) => { const d = S.dialog; p.x = Math.round(Math.max(0, Math.min(d.c.width - p.w * d.scale, x))); p.y = Math.round(Math.max(0, Math.min(d.c.height - p.h * d.scale, y))); drawCut(); const c = document.querySelector(`canvas[data-cell="${d.cells.indexOf(p)}"]`); if (c) drawPiece(c, p); };
+  document.addEventListener('pointermove', e => { if (!held || !S.dialog || !$('#cut')) return; const [x, y] = cutAt(e); if (!held.moved && Math.hypot(x - held.dx - held.p.x, y - held.dy - held.p.y) < 4) return; held.moved = true; movePiece(held.p, x - held.dx, y - held.dy); });
+  for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => { held = null; });
+  let drag = null; const ratio = () => { const e = $('#crop'); return e.width / e.getBoundingClientRect().width; };
+  document.addEventListener('pointerdown', e => { if (e.target.id !== 'crop') return; const d = S.dialog; e.target.setPointerCapture(e.pointerId); drag = { px: e.clientX, py: e.clientY, x: d.x, y: d.y }; });
+  document.addEventListener('pointermove', e => { if (!drag || !S.dialog) return; S.dialog.x = Math.round(drag.x + (e.clientX - drag.px) * ratio()); S.dialog.y = Math.round(drag.y + (e.clientY - drag.py) * ratio()); drawCrop(); });
+  for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => { drag = null; });
+  document.addEventListener('wheel', e => { if (e.target.id !== 'crop') return; e.preventDefault(); cropZoom(S.dialog, S.dialog.k * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); }, { passive: false });
+  document.addEventListener('keydown', e => {
+    const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (m && e.target.id === 'crop') { e.preventDefault(); S.dialog.x = Math.round(S.dialog.x) + m[0]; S.dialog.y = Math.round(S.dialog.y) + m[1]; return drawCrop(); }
+    if (m && e.target.id === 'cut') { e.preventDefault(); const p = S.dialog.cells[S.dialog.at]; if (p) movePiece(p, p.x + m[0], p.y + m[1]); return; }
+    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(); if (k === 'z') { e.preventDefault(); e.shiftKey ? A.redo() : A.undo(); } else if (k === 'y') { e.preventDefault(); A.redo(); }
+  });
+  let hot; const cool = () => { if (hot) hot.classList.remove('drop'); hot = null; };
+  document.addEventListener('dragover', e => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const z = e.target.closest && e.target.closest('[data-drop]'); if (z !== hot) { cool(); hot = z; if (z) z.classList.add('drop'); } });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) cool(); });
+  document.addEventListener('drop', e => {
+    if (!e.dataTransfer.files.length) return; e.preventDefault(); const z = e.target.closest && e.target.closest('[data-drop]'); cool();
+    const files = [...e.dataTransfer.files]; if (S.dialog && S.dialog.kind !== 'card') return;
+    if (S.dialog && S.dialog.kind === 'card' && !z) return toast('Drop it on one of the art boxes.');
+    if (!z && S.tab !== 'cards' && !files.some(f => /\.(zip|project)$/i.test(f.name))) { S.tab = 'cards'; render(); }
+    take(files, z ? z.dataset.drop : '', z && z.dataset.field || 'art');
+  });
+
+  window.PackMaker = { get project() { return P; }, get data() { return D; }, get bundle() { return bundle(); }, take, state: S };
+  fitPixels(); window.addEventListener('resize', () => { fitPixels(); snapSoon(); }); document.fonts.ready.then(snapSoon);
+  (async () => {
+    try {
+      const o = await PF.get('state');
+      if (o && o.v === 2) { const packs = (await Promise.all(o.ids.map(id => PF.get('pack:' + id)))).filter(validProject); stored = o.ids; if (packs.length) D = { packs: packs.map(PM.normalise), mods: o.mods, pack: o.pack, mod: o.mod }; }
+      else { const old = await PF.get('project'); if (old && old.v === 1 && validProject(old)) { const x = PM.fromV1(old); D = { packs: x.packs, mods: [x.mod], pack: '', mod: '' }; } }
+      bind(); PM.normalise(P); if (P.sets[0]) S.type = P.sets[0].type;
+    } catch { /* private window: start fresh */ }
+    render(); requestAnimationFrame(tick);
+    try { await PF.loadGame(); render(); } catch { /* the game folder was left out: no original art */ }
+  })();
+})();

@@ -1,0 +1,287 @@
+// The Lua file that goes into every texture mod. It hands the textures to Malverk when that's installed,
+// applies them itself when it isn't, and adds what Malverk has no option for: blind colours, movement,
+// and the locked and undiscovered cards in the collection.
+(function (root) {
+  root.PM_RUNTIME = String.raw`-- Makes this mod's textures work with or without Malverk.
+-- Made with Jimbo's Pack Factory
+local mod, textures = SMODS.current_mod, {}
+
+-- Ways a hovering layer can move: size, tilt, and how far to shift it.
+local MOVES = {
+    still = function() return 0.07, 0, 0, 0 end,
+    sway = function(t) return 0.07, 0.2 * math.sin(2 * t), 0, 0 end,
+    bounce = function(t) return 0.07, 0, 0, -0.18 * math.abs(math.sin(2.5 * t)) end,
+    spin = function(t) return 0.07, (1.5 * t) % (2 * math.pi), 0, 0 end,
+    pulse = function(t) return 0.08 + 0.08 * math.sin(3 * t), 0, 0, 0 end,
+    circle = function(t) return 0.07, 0, 0.09 * math.cos(2 * t), 0.09 * math.sin(2 * t) end,
+}
+
+local function mover(name)
+    return function(card, size, tilt)
+        local layer, t, x, y = card.children.floating_sprite, G.TIMERS.REAL, 0, 0
+        if not layer then return end
+        if name == 'hologram' then
+            local was = card.hover_tilt
+            card.hover_tilt = (was or 0) * 1.5
+            layer:draw_shader('hologram', nil, card.ARGS.send_to_shader, nil, card.children.center, 2 * size, 2 * tilt)
+            card.hover_tilt = was
+            return
+        end
+        if MOVES[name] then size, tilt, x, y = MOVES[name](t) end
+        layer:draw_shader('dissolve', 0, nil, nil, card.children.center, size, tilt, x, 0.1 + 0.03 * math.sin(1.8 * t), nil, 0.6)
+        layer:draw_shader('dissolve', nil, nil, nil, card.children.center, size, tilt, x, y)
+    end
+end
+
+local function sprite(atlas, pos)
+    local was = G.STAGE_OBJECT_INTERRUPT
+    G.STAGE_OBJECT_INTERRUPT = true
+    local new = SMODS.create_sprite(0, 0, G.CARD_W, G.CARD_H, atlas, pos)
+    G.STAGE_OBJECT_INTERRUPT = was
+    return new
+end
+
+-- Locked and undiscovered cards. The game always draws these from its own sheets, so their sprites are
+-- swapped as they are made. Shared by every mod made with Jimbo's Pack Factory.
+if not SMODS.PackMakerLocked then
+    local L = { art = {}, textures = {} }
+    SMODS.PackMakerLocked = L
+
+    local create = SMODS.create_sprite
+    function SMODS.create_sprite(x, y, w, h, atlas, pos, ...)
+        local new = pos and L.art[pos]
+        if not new and L.art.Back and atlas == 'centers' and pos and pos.x == 4 and pos.y == 0 then new = L.art.Back end
+        if new then return create(x, y, w, h, new.atlas, new.pos, ...) end
+        return create(x, y, w, h, atlas, pos, ...)
+    end
+
+    for _, name in ipairs({ 'init', 'change_to' }) do
+        local original = Back[name]
+        Back[name] = function(self, ...)
+            original(self, ...)
+            if L.art.Back and not self.effect.center.unlocked then
+                self.atlas = L.art.Back.atlas
+                self.pos.x, self.pos.y = L.art.Back.pos.x, L.art.Back.pos.y
+            end
+        end
+    end
+
+    function L.show(t)
+        for set, pos in pairs(t.locked_art or {}) do
+            L.art[set == 'Back' and set or (set == 'Voucher' and G.v_locked or G.j_locked).pos] = { atlas = t.key, pos = pos }
+        end
+        for set, pos in pairs(t.undiscovered_art or {}) do
+            local card = SMODS.UndiscoveredSprites[set]
+            if pos.x then
+                L.art[(set == 'Tag' and G.tag_undiscovered or set == 'Blind' and G.b_undiscovered or card).pos] = { atlas = t.key, pos = pos }
+            end
+            if pos.mark ~= nil then
+                card.plain = card.plain or { no_overlay = card.no_overlay, overlay_sprite = card.overlay_sprite }
+                card.no_overlay = true
+                card.overlay_sprite = pos.mark and sprite(t.key, pos.mark) or nil
+            end
+        end
+    end
+
+    -- With Malverk: start over, then follow the packs the player picked.
+    function L.refresh()
+        local function clear()
+            L.art = {}
+            for _, card in pairs(SMODS.UndiscoveredSprites) do
+                if card.plain then card.no_overlay, card.overlay_sprite = card.plain.no_overlay, card.plain.overlay_sprite end
+            end
+        end
+        clear()
+        for _, name in ipairs(Malverk.config.selected) do
+            local pack, chosen = TexturePacks[name], Malverk.config.texture_configs[name] or {}
+            if name == 'default' then clear() end
+            for _, key in ipairs(pack and pack.textures or {}) do
+                if chosen[key] and L.textures[key] then L.show(L.textures[key]) end
+            end
+        end
+    end
+end
+
+-- Blind colours and movement only apply while the card really shows this mod's art.
+local function finish()
+    for _, t in ipairs(textures) do
+        for key, colour in pairs(t.blind_colours or {}) do
+            local blind = G.P_BLINDS[key]
+            if blind and blind.boss_colour == colour then blind.boss_colour = blind.plain_colour or nil end
+        end
+    end
+    for _, t in ipairs(textures) do
+        for key, colour in pairs(t.blind_colours or {}) do
+            local blind = G.P_BLINDS[key]
+            if blind and blind.atlas == t.key then
+                if blind.plain_colour == nil then blind.plain_colour = blind.boss_colour or false end
+                blind.boss_colour = colour
+            end
+        end
+        for key, name in pairs(t.hover_moves or {}) do
+            local card = G.P_CENTERS[key]
+            if card and card.atlas == t.key and card.soul_pos then
+                card.soul_pos = { x = card.soul_pos.x, y = card.soul_pos.y, draw = mover(name) }
+            end
+        end
+    end
+end
+
+if Malverk then
+    -- Malverk never resets booster text or the blank card front, so put those back before it applies the chosen packs.
+    local changed = {}
+    local function restore()
+        for key in pairs(changed) do
+            local card = G.P_CENTERS[key]
+            local text = card and card.set == 'Booster' and G.localization.descriptions.Other[key:sub(1, -3)]
+            if text then
+                card.plain_text = card.plain_text or { name = text.name, text = text.text }
+                text.name, text.text = card.plain_text.name, card.plain_text.text
+            elseif key == 'c_base' and card then
+                card.plain = card.plain or { atlas = card.atlas, pos = card.pos }
+                card.atlas, card.pos = card.plain.atlas, card.plain.pos
+            end
+        end
+    end
+    local update = Malverk.update_atlas
+    function Malverk.update_atlas(...)
+        restore()
+        update(...)
+        finish()
+        SMODS.PackMakerLocked.refresh()
+    end
+    return function(t)
+        for _, key in ipairs(t.keys) do changed[key] = true end
+        t = AltTexture(t)
+        textures[#textures + 1], SMODS.PackMakerLocked.textures[t.key] = t, t
+    end, function(p)
+        for key in pairs(p.loc_txt.localization or {}) do changed[key] = true end
+        return TexturePack(p)
+    end, Malverk.badges
+end
+
+-- Everything below is only used without Malverk.
+local PLACES = { Tag = 'P_TAGS', Blind = 'P_BLINDS', Stake = 'P_STAKES', Seal = 'shared_seals', Sticker = 'shared_stickers' }
+local SIZES = { Tag = 34, Blind = 34, Stake = 29 }
+local packs, badges, by_key, seals = {}, {}, {}, {}
+mod.config.textures = mod.config.textures or {}
+local on = mod.config.textures
+
+local function sheet(key, path, size, frames)
+    SMODS.Atlas({
+        key = key, prefix_config = { key = false }, path = path, px = size or 71, py = size or 95,
+        frames = frames, atlas_table = frames and 'ANIMATION_ATLAS' or 'ASSET_ATLAS',
+    })
+end
+
+local function texture(t)
+    t.key = 'alt_tex_' .. mod.prefix .. '_' .. t.key
+    sheet(t.key, t.path, SIZES[t.set], t.frames)
+    if t.stickers then sheet(t.key .. '_stickers', (t.path:gsub('%.png$', '_stickers.png'))) end
+    if t.soul then sheet(t.key .. '_soul', t.soul) end
+    textures[#textures + 1], by_key[t.key] = t, t
+end
+
+local function pack(p)
+    p.switch = 'pack_' .. p.key
+    if on[p.switch] == nil then on[p.switch] = true end
+    for _, key in ipairs(p.toggle_textures or {}) do
+        if on['alt_tex_' .. key] == nil then on['alt_tex_' .. key] = false end
+        p.choice = true
+    end
+    for i, key in ipairs(p.textures) do
+        p.textures[i] = 'alt_tex_' .. key
+        if on[p.textures[i]] == nil then on[p.textures[i]] = true end
+    end
+    packs[#packs + 1] = p
+end
+
+local function words(card, set, key, new)
+    if not new then return end
+    if set == 'Booster' then set, key = 'Other', key:sub(1, -3) end
+    local text = G.localization.descriptions[set][key]
+    if text then
+        text.name = new.name or text.name
+        text.text = new.text or text.text
+    end
+    if new.badge then card.set_card_type_badge = badges[new.badge] end
+end
+
+local function apply(t)
+    local atlas = (t.frames and G.ANIMATION_ATLAS or G.ASSET_ATLAS)[t.key]
+    local columns, hovering, n = math.floor(atlas.image:getWidth() / atlas.px), {}, -1
+    local function nth(i) return { x = i % columns, y = math.floor(i / columns) } end
+    for _, key in ipairs(t.soul_keys or {}) do hovering[key] = true end
+    for i, key in ipairs(t.keys) do
+        n = n + 1
+        local list = G[PLACES[t.set] or 'P_CENTERS']
+        local item, pos, layer = list[key], not t.original_sheet and nth(n) or nil, nil
+        if hovering[key] then
+            n = n + 1
+            layer = nth(n)
+        end
+        if item and (t.set == 'Seal' or t.set == 'Sticker') then
+            seals[key] = seals[key] or item.sprite_pos
+            list[key] = sprite(t.key, pos or seals[key])
+            if G['shared_sticker_' .. key] then G['shared_sticker_' .. key] = sprite(t.key, pos or seals[key]) end
+        elseif item then
+            item.plain = item.plain or { pos = item.pos, soul_pos = item.soul_pos }
+            item.atlas = t.key
+            item.pos = pos or item.plain.pos
+            if list == G.P_CENTERS then item.soul_pos = layer or item.plain.soul_pos end
+            if key == 'c_soul' and t.soul then G.shared_soul = sprite(t.key .. '_soul', { x = 0, y = 1 }) end
+            if t.stickers then G.shared_stickers[key:sub(7)] = sprite(t.key .. '_stickers', nth(i - 1)) end
+            words(item, t.set, key, t.localization and t.localization[t.set == 'Booster' and key:sub(1, -3) or key])
+        end
+    end
+    SMODS.PackMakerLocked.show(t)
+end
+
+local main_menu = Game.main_menu
+function Game:main_menu(...)
+    for _, p in ipairs(packs) do
+        for _, key in ipairs(p.textures) do
+            if on[p.switch] and on[key] then apply(by_key[key]) end
+        end
+        for key, new in pairs(on[p.switch] and p.loc_txt.localization or {}) do
+            local card = G.P_CENTERS[key]
+            if card then words(card, card.set, key, new) end
+        end
+    end
+    finish()
+    init_localization()
+    return main_menu(self, ...)
+end
+
+-- Players can turn each pack, and each texture in it, on or off under Mods, then this mod's Config tab.
+mod.config_tab = function()
+    local columns, count = {}, 0
+    local function switch(label, key)
+        if count % 8 == 0 then
+            columns[#columns + 1] = { n = G.UIT.C, config = { align = 'tm', padding = 0.05 }, nodes = {} }
+        end
+        count = count + 1
+        local rows = columns[#columns].nodes
+        rows[#rows + 1] = { n = G.UIT.R, config = { align = 'cr' }, nodes = { create_toggle({
+            label = label, ref_table = on, ref_value = key, w = 3,
+            callback = function() SMODS.full_restart = 1 end,
+        }) } }
+    end
+    for _, p in ipairs(packs) do
+        switch('Use ' .. p.loc_txt.name:gsub('{.-}', ''), p.switch)
+        if #p.textures > 1 or p.choice then
+            for _, key in ipairs(p.textures) do switch(by_key[key].loc_txt.name, key) end
+        end
+    end
+    return { n = G.UIT.ROOT, config = { align = 'cm', padding = 0.1, colour = G.C.CLEAR }, nodes = {
+        { n = G.UIT.R, config = { align = 'cm' }, nodes = columns },
+        { n = G.UIT.R, config = { align = 'cm', padding = 0.1 }, nodes = {
+            { n = G.UIT.T, config = { text = 'The game restarts when you leave the Mods menu.', scale = 0.35, colour = G.C.UI.TEXT_LIGHT } },
+        } },
+    } }
+end
+
+return texture, pack, badges
+`;
+  if (typeof module !== 'undefined') module.exports = root.PM_RUNTIME;
+})(typeof window !== 'undefined' ? window : globalThis);
