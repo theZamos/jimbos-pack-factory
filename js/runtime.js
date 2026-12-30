@@ -205,14 +205,15 @@ if Malverk and not SMODS.PackMakerChanges then
             if n > 0 then rows[#rows + 1] = line({ n .. ' ' }, ...) end
         end
         for _, set in ipairs(order) do add(count[set], label(set)) end
-        add(names, { 'Names', G.C.IMPORTANT })
-        add(texts, { 'Descriptions', G.C.IMPORTANT })
+        -- Colours that none of the types above use.
+        add(names, { 'Names', G.C.PALE_GREEN })
+        add(texts, { 'Descriptions', G.C.PALE_GREEN })
         -- Name the type when there is just one. Not all of them are cards, so together they are textures.
         for _, kind in ipairs({ 'locked', 'undiscovered' }) do
             local n, sets, word = 0, hidden[kind], kind == 'locked' and 'Locked ' or 'Undiscovered '
             for _, some in pairs(sets) do n = n + some end
             local set = next(sets)
-            if set and not next(sets, set) then add(n, { word }, label(set)) else add(n, { word .. 'Textures', G.C.IMPORTANT }) end
+            if set and not next(sets, set) then add(n, { word, G.C.ETERNAL }, label(set)) else add(n, { word .. 'Textures', G.C.ETERNAL }) end
         end
         return rows
     end
