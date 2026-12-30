@@ -109,10 +109,10 @@
   };
 
   F.packFiles = async (b, project) => {
-    const dir = PM.idOf(b) + '/', loc = PM.buildLoc(b), out = [
+    const dir = PM.idOf(b) + '/', out = [
       { name: dir + PM.idOf(b) + '.json', data: PM.buildJson(b) }, { name: dir + 'main.lua', data: PM.buildLua(b) }];
     if (b.items.some(x => PM.usable(x.pack).length)) out.push({ name: dir + 'textures.lua', data: PM.RUNTIME });
-    if (loc) out.push({ name: dir + 'localization/default.lua', data: loc });
+    for (const [l, loc] of Object.entries(PM.buildLocs(b))) out.push({ name: `${dir}localization/${l}.lua`, data: loc });
     for (const scale of [1, 2]) {
       const put = async (name, cells, cols, rows, w, h) => out.push({ name: `${dir}assets/${scale}x/${name}.png`, data: await png(await F.sheet(cells, cols, rows, w, h, scale)) });
       for (const { pack: p, key } of b.items) {

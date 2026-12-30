@@ -9,7 +9,7 @@
   let D = { packs: [PM.newPack()], mods: [], pack: '', mod: '' }, P, M, undo = [], redo = [];
   const bind = () => { if (!D.packs.length) D.packs.push(PM.newPack()); P = D.packs.find(p => p.id === D.pack) || D.packs[0]; D.pack = P.id; M = D.mods.find(m => m.id === D.mod) || D.mods.find(m => m.packs.some(x => x.id === P.id)) || null; D.mod = M ? M.id : ''; };
   bind();
-  const S = { tab: 'cards', type: 'Joker', set: '', show: 'all', find: '', on: null, dialog: null, queue: [], code: 'main.lua', edit: '', pick: null, open: {} };
+  const S = { tab: 'cards', type: 'Joker', set: '', show: 'all', find: '', on: null, dialog: null, queue: [], code: 'main.lua', edit: '', pick: null, open: {}, lang: '', left: false };
 
   // Strings are shared between copies, so undo steps stay cheap even with lots of art.
   const clone = o => Array.isArray(o) ? o.map(clone) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, clone(v)])) : o;
@@ -60,14 +60,15 @@
   // A text box that reads like the game until you click it, then shows the codes.
   const PICK = [['attention', K('orange')], ['red', K('red')], ['blue', K('blue')], ['green', K('green')], ['money', K('money')], ['gold', K('gold')], ['purple', K('purple')], ['tarot', K('tarot')], ['planet', K('planet')], ['spectral', K('spectral')], ['legendary', K('legendary')], ['enhanced', K('enhanced')], ['inactive', K('faded')], ['white', K('white')], ['edition', K('pastel shift')], ['dark_edition', K('colour shift')]];
   const FX = [['E|1', K('wavy'), '{E:1,C:white}'], ['E|2', K('bouncy'), '{E:2,C:white}'], ['s|0.8', K('small'), '{s:0.85,C:white}'], ['s|1.3', K('big'), '{s:1.2,C:white}'], ['u|', K('underline'), '{u:white,C:white}'], ['st|', K('strikethrough'), '{st:white,C:white}', K('strike')], ['O|', K('outline'), '{O:374244,C:white}'], ['X|', K('box'), '{X:mult,C:white}']];
-  const field = (id, bind, label, raw, shown, extra = '') => `<div class="rf ${S.edit === id ? 'editing' : ''}" data-rf="${id}"><span class="lab" id="${id}-l">${label}</span>
-    <button type="button" class="rf-show" data-act="rfedit" data-arg="${id}" aria-describedby="${id}-l"><span class="rf-text">${shown}</span><span class="rf-pen">${T('Edit')}</span></button>
-    <div class="rf-edit stack">${extra}<div class="hl"><pre aria-hidden="true">${PT.hiText(raw)}\n</pre><textarea id="${id}" ${bind} aria-labelledby="${id}-l" rows="3" spellcheck="false">${esc(raw)}</textarea></div>
+  const field = (id, bind, label, raw, shown, extra = '', lang = '') => `<div class="rf ${S.edit === id ? 'editing' : ''}" data-rf="${id}"><span class="lab" id="${id}-l">${label}</span>
+    <button type="button" class="rf-show" data-act="rfedit" data-arg="${id}" aria-describedby="${id}-l"><span class="rf-text" ${shown.startsWith('<span class="ph"') ? '' : lang}>${shown}</span><span class="rf-pen">${T('Edit')}</span></button>
+    <div class="rf-edit stack">${extra}<div class="hl" ${lang}><pre aria-hidden="true">${PT.hiText(raw)}\n</pre><textarea id="${id}" ${bind} aria-labelledby="${id}-l" rows="3" spellcheck="false">${esc(raw)}</textarea></div>
       <p class="hint">${T('Select some text, then choose colours and effects. You can combine them.')}</p>
       <div class="chips" role="group" aria-label="${esc(T('Colours'))}">${PICK.map(([c, n]) => `<button type="button" style="background:${PT.COL[c].slice(0, 7) === 'var(--e' || PT.COL[c].slice(0, 7) === 'var(--d' ? PT.COL[c] : PT.COL[c].slice(0, 7)}${/^(white|edition)$/.test(c) ? ';color:#374244;text-shadow:none' : ''}" data-act="fmt" data-arg="${id}|C|${c}">${T(n)}</button>`).join('')}<label class="anycol">${T('any colour')}<input type="color" data-fmtcolour="${id}" value="#ff66aa"></label></div>
       <div class="chips fx" role="group" aria-label="${esc(T('Effects'))}">${FX.map(([k, n, s, short]) => `<button type="button" aria-label="${esc(T(n))}" data-act="fmt" data-arg="${id}|${k}">${PT.render(s + T(short || n))}</button>`).join('')}<button type="button" data-act="fmt" data-arg="${id}|none|">${T('clear')}</button></div></div><div class="rf-warn" role="status">${warnText(id, raw)}</div></div>`;
   const warnText = (id, raw) => {
-    if (id !== 'd-text' || !S.dialog) return ''; const t = PM.codeTrouble(S.dialog.type, S.dialog.key, raw);
+    const word = S.tab === 'words' && id.startsWith('w-') && texts()[id.slice(2)]; if (!word && (id !== 'd-text' || !S.dialog)) return '';
+    const t = word ? PM.trTrouble(word, S.lang, raw) : PM.codeTrouble(S.dialog.type, S.dialog.key, raw);
     return (t.missing.length ? `<p class="warnbox">${N(t.missing.length, "You've left out {codes}, so players won't see that number.", "You've left out {codes}, so players won't see those numbers.", { codes: I18N.and(t.missing.map(n => `#${n}#`)) })}</p>` : '') + (t.unknown.length ? `<p class="warnbox">${T('This card has no {codes}. The game will show "ERROR" there.', { codes: I18N.or(t.unknown.map(n => `#${n}#`)) })}</p>` : '');
   };
   const codeHint = (type, key) => { const o = PM.original(type, key), n = o ? PT.codes(o.text) : []; return n.length ? `<p class="codes">${n.map(x => T('{code} is {value}', { code: `<b>#${x}#</b>`, value: esc(o.vars[x - 1]) })).join(I18N.comma)}${I18N.stop}${N(n.length, 'The game fills this in and keeps it up to date, so leave the code in your text.', 'The game fills these in and keeps them up to date, so leave the codes in your text.')}</p>` : ''; };
@@ -201,8 +202,33 @@
     info: () => `<div class="two"><div class="stack"><h2>${T('Pack info')}</h2>
       ${input('name', T('Pack name'), T('My Texture Pack'), P, '')}
       ${field('f-packText', 'data-bind="packText"', T('Description'), P.packText, P.packText ? PT.render(P.packText) : `<span class="ph">${T('Add a description for the Textures menu')}</span>`)}
+      <div class="box midbox stack"><h3>${T('Translations')}</h3><p class="hint">${T("Write your pack's texts in more languages. Players see the one their game is set to.")}</p><div class="sets">${PM.packLangs(P).map(l => btn('lang', langName(l), 'small', l)).join('')}${btn('tab', PM.packLangs(P).length ? T('Open translations') : T('Translate this pack'), 'small blue', 'words')}</div></div>
       <div>${btn('tab', T('Next: make a mod'), 'green', 'mod')}</div></div>
       <div class="box well stack"><h3>${PM.usable(P).length || !PM.filled(P).length ? T('In the Textures menu') : T('Card skins only')}</h3><div data-live="stage">${live.stage()}</div></div></div>`,
+
+    words: () => {
+      const langs = PM.packLangs(P), l = S.lang = langs.includes(S.lang) ? S.lang : langs[0] || '', all = texts(), other = I18N.LANGS.filter(x => !langs.includes(x[0]));
+      const top = `<div class="row between"><h2>${T('Translations')}</h2>${btn('tab', T('Back to pack info'), 'small grey', 'info')}</div><p class="hint">${T("Players see your pack in the language their game is set to. Where a translation is missing, they see your main text. Cards you haven't renamed are already translated by the game.")}</p>`;
+      if (!all.length) return `<div class="stack">${top}<p>${T("There's nothing to translate yet. Give your pack a name first.")}</p></div>`;
+      langs.forEach(I18N.fonts); const pick = `<select id="addlang" class="ln" aria-label="${esc(T('Add a language'))}"><option value="">${esc(T('Add a language'))}</option>${other.map(([c, n, t]) => `<option value="${c}" lang="${t}">${n}</option>`).join('')}</select>`;
+      if (!l) return `<div class="stack">${top}<div class="row">${pick}</div></div>`;
+      const tl = `lang="${I18N.LANGS.find(x => x[0] === l)[2]}" data-tl`, shown = all.map((x, i) => ({ ...x, i })).filter(x => !S.left || !PM.isDone(x, l));
+      const LABEL = { name: T('Name'), packText: T('Description'), desc: T('Description'), text: T('Description'), badge: T('Badge'), look: T('Name of these colours') };
+      const line = x => {
+        const id = 'w-' + x.i, v = PM.inLang(x.of[0], l, x.k), o = x.c && PM.original(x.type, x.key) || {}, bind = `data-tr="${x.i}"`;
+        if (!/text|desc/i.test(x.k)) return `<label class="f" for="${id}"><span>${LABEL[x.k]}: <span class="hl-b">${esc(x.main)}</span></span><input type="text" id="${id}" ${bind} ${tl} value="${esc(v)}" autocomplete="off"></label>`;
+        return `<div class="pair ${x.k === 'desc' ? 'dark' : ''}"><div class="rf"><span class="lab">${T('Your main text')}</span><div class="rf-show still">${PT.render(x.main, o)}</div></div>${field(id, bind, LABEL[x.k], v || x.main, v ? PT.render(v, o) : `<span class="ph">${T('Add a translation')}</span>`, x.c ? codeHint(x.type, x.key) : '', tl)}</div>`;
+      };
+      const part = (h, list) => list.length ? `<div class="stack"><h3>${h}</h3>${list.join('')}</div>` : '', of = (p, f = () => true) => shown.filter(x => x.part === p && f(x)), box = (list, pic = '', cls = 'stack') => list.length ? [`<div class="box well ${pic ? 'vrow' : ''}">${pic}<div class="${cls}">${list.map(line).join('')}</div></div>`] : [];
+      const cards = {}; for (const x of of('card')) (cards[x.type] = cards[x.type] || {})[x.key] = [...((cards[x.type] || {})[x.key] || []), x];
+      return `<div class="stack">${top}
+        <div class="sets" role="group" aria-label="${esc(T('Languages'))}" data-live="langs">${live.langs()}</div>
+        <div class="row between"><div class="row">${pick}${btn('dellang', T('Remove {language}', { language: langName(l) }), 'small', l)}</div><div class="row">${[[false, T('All')], [true, T('Not translated')]].map(([k, x]) => btn('left', x, 'small ' + (S.left === k ? 'blue' : 'grey'), k ? '1' : '', `aria-pressed="${S.left === k}"`)).join('')}</div></div>
+        ${shown.length ? '' : `<p>${T('Everything is translated.')}</p>`}
+        ${part(T('Pack info'), box(of('pack')))}${part(T('In the Mods menu'), box(of('mod')))}
+        ${part(T('Variants'), box(of('set'), '', 'names'))}${part(PM.nameOf('Skin'), box(of('skin'), '', 'names'))}
+        ${typeList().filter(t => cards[t.id]).map(t => part(PM.nameOf(t.id), Object.entries(cards[t.id]).flatMap(([k, list]) => box(list, `<div class="stack who">${pic(t.id, k, list[0].c)}<span>${esc(PM.cardInfo(t.id, k).name)}</span></div>`)))).join('')}</div>`;
+    },
 
     mod: () => {
       const b = bundle(), id = PM.idOf(b), stop = PM.check(b).some(x => x.level === 'stop'), text = PM.modText(b);
@@ -227,8 +253,12 @@
     }
   };
 
+  // The pack's texts, for the Translations page. Nothing on it changes the main texts, so their order holds while it's open.
+  const texts = () => { const m = modOf(P); return PM.textsOf(P, m); }, langName = l => `<span class="ln">${I18N.LANGS.find(x => x[0] === l)[1]}</span>`;
+
   // Parts that refresh while typing, without rebuilding the inputs.
   const live = {
+    langs: () => { const all = texts(); return PM.packLangs(P).map(l => btn('lang', `${langName(l)} <small>${all.filter(x => PM.isDone(x, l)).length}/${all.length}</small>`, 'small', l, l === S.lang ? 'aria-current="true"' : '')).join(''); },
     packname: () => esc(P.name || T('Unnamed pack')), modtip: () => modTip(), modname: () => esc(PM.modName(bundle())),
     stage: () => {
       if (!PM.usable(P).length && PM.filled(P).length) return `<div class="stage">${packPic(P)}</div><p class="hint">${T('This pack only has card skins, so players find it under Options, then Customize Deck. The description is used in the Mods menu.')}</p>`;
@@ -351,7 +381,7 @@
     const f = document.activeElement, id = f && f.id, key = f && f.dataset && f.dataset.act ? [f.dataset.act, f.dataset.arg] : null, sel = f && f.selectionStart, end = f && f.selectionEnd, sc = $('#dlg').scrollTop;
     if (S.tab === 'mod' && !M) { const m = PM.newMod(); PM.addPack(m, P.id); if (P.by) m.author = P.by; D.mods.push(m); D.mod = m.id; bind(); save(); }
     $('#tools').innerHTML = btn('undo', T('Undo'), 'small grey', '', undo.length ? '' : 'disabled') + btn('redo', T('Redo'), 'small grey', '', redo.length ? '' : 'disabled');
-    $('#tabs').innerHTML = TABS.map(([k, l]) => btn('tab', `${T(l)}<i></i>`, '', k, k === S.tab ? 'aria-current="step"' : '')).join('');
+    $('#tabs').innerHTML = TABS.map(([k, l]) => btn('tab', `${T(l)}<i></i>`, '', k, k === (S.tab === 'words' ? 'info' : S.tab) ? 'aria-current="step"' : '')).join('');
     $('#main').innerHTML = (S.tab === 'mod' ? '' : strip()) + tabs[S.tab]();
     const d = $('#dlg');
     if (S.dialog) {
@@ -601,17 +631,19 @@
   // Only data-URL pictures and known cards are kept from an opened file.
   const str = s => typeof s === 'string' ? s : '';
   const img = i => i && typeof i === 'object' && [i.a, i.b].some(Boolean) && [i.a, i.b].every(x => !x || /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x)) ? { ...(i.a && { a: i.a }), ...(i.b && { b: i.b }), ...(i.f > 1 && { f: Math.min(200, i.f | 0) }) } : null;
+  // Translations from a file: known languages and fields only.
+  const words = (from, to, keys) => { for (const l of PM.LANGS) for (const k of keys) PM.translate(to, l, k, str(from.tr && from.tr[l] && from.tr[l][k])); return to; };
   function cleanPack(o) {
-    const n = PM.newPack(), ids = {}; n.name = str(o.name); n.packText = str(o.packText); n.dynamicIcon = !!o.dynamicIcon; n.by = str(o.by);
-    n.sets = o.sets.map(s => { const x = PM.newSet(s.type, str(s.name)); ids[s.id] = x.id; Object.assign(x, { on: !!s.on, group: str(s.group), iconKey: str(s.iconKey), iconArt: img(s.iconArt) });
+    const n = PM.newPack(), ids = {}; n.name = str(o.name); n.packText = str(o.packText); n.dynamicIcon = !!o.dynamicIcon; n.by = str(o.by); words(o, n, ['name', 'packText']); if (Array.isArray(o.langs) && PM.LANGS.some(l => o.langs.includes(l))) n.langs = PM.packLangs(o);
+    n.sets = o.sets.map(s => { const x = PM.newSet(s.type, str(s.name)); ids[s.id] = x.id; Object.assign(x, { on: !!s.on, group: str(s.group), iconKey: str(s.iconKey), iconArt: img(s.iconArt) }); words(s, x, ['name', 'look']);
       if (s.type === 'Skin') Object.assign(x, { of: str(s.of), look: str(s.look), hc: !!s.hc, colours: Object.fromEntries(PM.SUITS.map(([k]) => [k, PM.hex((s.colours || {})[k], '')]).filter(e => e[1])) });
-      for (const [k, c] of Object.entries(s.cards)) if (PM.cardInfo(s.type, k) && c) { const y = {}; for (const f of ['art', 'soul', 'sticker']) { const i = img(c[f]); if (i) y[f] = i; } for (const f of ['name', 'text', 'badge', 'badgeColour', 'colour', 'move']) if (str(c[f])) y[f] = c[f]; if (c.nomark) y.nomark = true; x.cards[k] = y; } return x; });
+      for (const [k, c] of Object.entries(s.cards)) if (PM.cardInfo(s.type, k) && c) { const y = {}; for (const f of ['art', 'soul', 'sticker']) { const i = img(c[f]); if (i) y[f] = i; } for (const f of ['name', 'text', 'badge', 'badgeColour', 'colour', 'move']) if (str(c[f])) y[f] = c[f]; if (c.nomark) y.nomark = true; words(c, y, ['name', 'text', 'badge']); x.cards[k] = y; } return x; });
     for (const x of n.sets) if (x.of) x.of = ids[x.of] || '';
     n.iconSet = ids[o.iconSet] || ''; return PM.normalise(n);
   }
   function cleanMod(o, ids) {
     const n = PM.newMod(); for (const k of Object.keys(n)) if (typeof n[k] === 'string' && k !== 'id' && str(o[k])) n[k] = o[k];
-    n.modicon = img(o.modicon); for (const x of Array.isArray(o.packs) ? o.packs : []) if (x && ids[x.id] && /^pack(_\d+)?$/.test(x.key) && !n.packs.some(y => y.key === x.key)) n.packs.push({ id: ids[x.id], key: x.key }); return n;
+    n.modicon = img(o.modicon); words(o, n, ['name', 'desc']); for (const x of Array.isArray(o.packs) ? o.packs : []) if (x && ids[x.id] && /^pack(_\d+)?$/.test(x.key) && !n.packs.some(y => y.key === x.key)) n.packs.push({ id: ids[x.id], key: x.key }); return n;
   }
   // Opened files are always added next to what's already here, never over it.
   async function openProject(file) {
@@ -657,7 +689,9 @@
   // ---- Actions ---------------------------------------------------------
   const A = {
     tab: go, close: () => { tidyDialog(); closeDialog(); }, yes: () => { const f = S.dialog.go; closeDialog(); f(); },
-    undo: () => step(undo, redo), redo: () => step(redo, undo), goto: arg => { const [tab, id] = arg.split('|'); if (id) editPack(id); go(tab); },
+    undo: () => step(undo, redo), redo: () => step(redo, undo), goto: arg => { const [to, id] = arg.split('|'), [tab, l] = to.split(':'); if (id) editPack(id); if (l) { S.lang = l; S.left = false; } go(tab); },
+    lang: l => { S.lang = l; S.edit = ''; S.tab === 'words' ? render() : go('words'); }, left: k => { S.left = !!k; S.edit = ''; render(); },
+    dellang: l => { const f = () => commit(() => { P.langs = P.langs.filter(x => x !== l); for (const x of PM.textsOf(P)) for (const o of x.of) PM.translate(o, l, x.k, ''); S.edit = ''; }), name = I18N.LANGS.find(x => x[0] === l)[1]; PM.textsOf(P).some(x => PM.isDone(x, l)) ? confirm(T('Remove {language}?', { language: name }), T('This removes its translations from this pack. You can undo it.'), T('Remove'), f) : f(); },
     mods: () => openDialog({ kind: 'mods' }), pickcards: () => pick('.json', true, f => openCards(f)),
     exporter: async () => { try { const dir = 'PackFactoryExporter/', files = await Promise.all(['PackFactoryExporter.json', 'main.lua'].map(async f => { const x = await fetch('exporter/' + dir + f); if (!x.ok) throw 0; return { name: dir + f, data: await x.text() }; })); PF.save(PF.zip(files), 'PackFactoryExporter.zip'); toast(T('The exporter is in your downloads.')); } catch { toast(T('The exporter could not be downloaded. Try again in a moment.'), true); } },
     modx: id => {
@@ -681,7 +715,7 @@
       const [id, k, v] = arg.split('|'), e = document.getElementById(id), a = e.selectionStart, b = e.selectionEnd; if (a === b) { toast(T('Select the text you want to change first.')); return e.focus(); }
       const r = PT.apply(e.value, a, b, PT.EDIT[k](v)); if (!r) return; mark(); typing = e; e.value = r.text; e.dispatchEvent(new Event('input', { bubbles: true })); e.focus(); e.setSelectionRange(r.from, r.to);
     },
-    textx: () => commit(() => { delete dcard().text; tidy(dset(), S.dialog.key); S.edit = ''; }),
+    textx: () => commit(() => { const c = dcard(); PM.LANGS.forEach(l => PM.translate(c, l, 'text', '')); delete c.text; tidy(dset(), S.dialog.key); S.edit = ''; }),
     modicon: () => pick('image/*', false, async f => { try { const c = await PF.fromFile(f[0]), s = [1, 2].find(s => c.width === 34 * s && c.height === 34 * s), use = art => commit(() => { M.modicon = art; }); s ? use(PF.art(c, s)) : openCrop({ name: f[0].name, c }, { w: 34, h: 34 }, T('The Mods menu icon'), o => use(PF.art(o, 2))); } catch (e) { toast(e.message, true); } }), modiconx: () => commit(() => { M.modicon = null; }),
     type: k => { S.type = k; S.set = ''; S.find = ''; S.pick = null; render(); }, set: k => { S.set = k; S.pick = null; render(); }, show: k => { S.show = k; render(); }, goset: k => { S.type = byId(k).type; S.set = k; go('cards'); },
     variant: id => { let n; commit(() => { n = variant(byId(id)); S.set = n.id; S.type = n.type; }); toast(PM.isSkin(n) ? T('Add art to "{name}". Players can switch between your skins.', { name: n.name }) : T('Add art to "{name}". Players can switch between your variants.', { name: n.name })); go('cards'); },
@@ -735,6 +769,12 @@
   const dialogSet = () => { let s = dset(); if (!s) { s = ensure(S.dialog.type); S.dialog.set = s.id; } return s; };
   const tidyDialog = () => { const s = S.dialog && S.dialog.kind === 'card' && dset(); if (s) tidy(s, S.dialog.key); };
 
+  // Variants that still have the name the site gave them start with the game's own word for it.
+  const addLang = async l => {
+    let game = null, ok = true; try { game = await I18N.game(l); } catch { ok = false; }
+    commit(() => { P.langs = [...PM.packLangs(P), l]; if (ok) for (const s of P.sets) if (!((s.tr || {})[l] || {}).name) PM.translate(s, l, 'name', PM.ownName(s, game)); S.lang = l; S.edit = ''; S.left = false; });
+  };
+
   // ---- Events ----------------------------------------------------------
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'), inside = e.target.closest('.rf'), was = S.edit; if (b && !b.disabled) A[b.dataset.act](b.dataset.arg);
@@ -750,10 +790,14 @@
     if ('find' in d) { S.find = t.value; return refresh(); }
     if ('findpack' in d) return document.querySelectorAll('[data-packrow]').forEach(e => { e.hidden = !e.dataset.packrow.includes(t.value.trim().toLowerCase()); });
     if ('zoom' in d) return cropZoom(S.dialog, S.dialog.base * 2 ** (t.value / 25));
-    if (!(d.bind || d.hex || d.card || d.cardhex || d.setname || d.setlook || d.suit)) return;
+    if (!(d.bind || d.hex || d.card || d.cardhex || d.setname || d.setlook || d.suit || d.tr)) return;
     if (typing !== t) { mark(); typing = t; }
     if (t.tagName === 'TEXTAREA') t.previousElementSibling.innerHTML = PT.hiText(t.value) + '\n';
-    if (d.bind) {
+    if (d.tr) {
+      const x = texts()[d.tr], rich = t.tagName === 'TEXTAREA', v = rich && t.value.trim() === x.main.trim() ? '' : t.value;
+      for (const o of x.of) PM.translate(o, S.lang, x.k, v);
+      if (rich) t.closest('.rf').querySelector('.rf-warn').innerHTML = warnText(t.id, t.value);
+    } else if (d.bind) {
       const [o, k] = d.bind.startsWith('mod:') ? [M, d.bind.slice(4)] : [P, d.bind]; o[k] = t.value;
       // The Mods menu description follows the pack's until it says something else.
       if (k === 'desc' && t.value.trim() === PM.modText({ ...bundle(), mod: { ...M, desc: '' } }).trim()) M.desc = '';
@@ -771,6 +815,7 @@
   });
   document.addEventListener('change', e => {
     const t = e.target, d = t.dataset;
+    if (t.id === 'addlang') return t.value && addLang(t.value);
     if (d.setlook || d.suit || d.cardhex === 'colour') return render();
     if ('ptype' in d) { const x = S.dialog, p = x.cells[d.ptype], z = pieceSize(t.value); p.type = t.value; p.own = true; p.key = ''; if (t.value && (z.w !== p.w || z.h !== p.h)) { p.w = z.w; p.h = z.h; } x.at = +d.ptype; reflow(x); render(); }
     else if ('pkey' in d) { const x = S.dialog, p = x.cells[d.pkey]; p.key = t.value; p.own = true; x.at = +d.pkey; reflow(x); render(); }

@@ -43,9 +43,11 @@
     if (!['ru', 'ja', 'ko', 'zh_CN', 'zh_TW'].includes(c) || document.getElementById('font-' + c)) return;
     const l = document.createElement('link'); l.rel = 'stylesheet'; l.id = 'font-' + c; l.href = `fonts/noto-${c}.css`; document.head.append(l);
   };
+  api.fonts = fonts;
+  api.game = async c => c === 'en' ? null : json(`lang/game/${c}.json`);
   // -> the game's words for the language, or null for English.
   api.load = async (c, keep) => {
-    const [w, game] = c === 'en' ? [{}, null] : await Promise.all([json(`lang/${c}.json`), json(`lang/game/${c}.json`)]);
+    const [w, game] = c === 'en' ? [{}, null] : await Promise.all([json(`lang/${c}.json`), api.game(c)]);
     fonts(c); api.use(c, w); if (keep) try { localStorage.setItem(NAME, c); } catch { /* it lasts until the page is closed */ }
     document.documentElement.lang = tag();
     document.querySelectorAll('[data-t]').forEach(e => { e.dataset.t = e.dataset.t || e.textContent; e.textContent = T(e.dataset.t); });

@@ -69,6 +69,15 @@ so corrections are very welcome.
 - A text without a translation shows in English, so new features can be added before they are translated.
 - Downloads stay the same in any language, except for texts the artist left empty. Those are filled in with the artist's language.
 
+### Translated packs
+
+Artists can add languages to a pack under Pack info, then Translations. Packs, sets, cards and mods keep those texts in
+`tr[language]`, next to the main text, and `pack.langs` lists the languages. In a download they are:
+
+- `translations` on each AltTexture and TexturePack in `main.lua`. `textures.lua` picks the game's language, with and without
+  Malverk, and falls back to the main text for each part that has no translation.
+- a table with a `default` for card skins, and `localization/<code>.lua` for the Mods menu. Steamodded picks from those.
+
 ## Files
 
 | File | What it does |

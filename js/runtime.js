@@ -6,6 +6,35 @@
 -- Made with Jimbo's Pack Factory
 local mod, textures = SMODS.current_mod, {}
 
+-- A pack's own translations. speak() puts in the texts for the game's language. The rest stay as they are.
+local function translate(o)
+    if not o.translations then return end
+    local loc, texture = o.loc_txt, o.path ~= nil
+    local main = texture and o.localization or loc.localization
+    function o.speak()
+        local new = o.translations[G.SETTINGS.real_language or ''] or o.translations[G.SETTINGS.language or ''] or {}
+        local cards = main
+        if main and new.localization then
+            cards = {}
+            for key, was in pairs(main) do
+                local card = new.localization[key] or {}
+                cards[key] = { name = card.name or was.name, text = card.text or was.text, badge = card.badge or was.badge }
+            end
+        end
+        o.loc_txt = { name = new.name or loc.name, text = new.text or loc.text, localization = not texture and cards or nil }
+        if texture then o.localization = cards end
+    end
+    o.speak()
+    -- The game does this again when its language changes.
+    local process = o.process_loc_text
+    if process then
+        function o.process_loc_text(self)
+            self.speak()
+            process(self)
+        end
+    end
+end
+
 -- Ways a hovering layer can move: size, tilt, how far to shift it, then how far down its shadow falls and the shadow's size.
 -- A layer that stays at one height keeps its shadow at one distance. One that rises or lands changes it.
 local MOVES = {
@@ -433,7 +462,7 @@ if Malverk then
         SMODS.PackMakerLogo.refresh()
     end
     return function(t)
-        if t.set == 'Logo' then return SMODS.PackMakerLogo.add(t) end
+        if t.set == 'Logo' then return translate(SMODS.PackMakerLogo.add(t)) end
         if not here(t) then return end
         for _, key in ipairs(t.keys) do
             changed[key] = true
@@ -454,6 +483,7 @@ if Malverk then
             end
         end
         t = AltTexture(t)
+        translate(t)
         textures[#textures + 1], SMODS.PackMakerLocked.textures[t.key] = t, t
     end, function(p)
         if #present(p).textures == 0 then return end
@@ -463,6 +493,7 @@ if Malverk then
             if not card or card.original_mod then modded[key] = true end
         end
         p = TexturePack(p)
+        translate(p)
         SMODS.PackMakerChanges.packs[p.key] = p
         return p
     end, Malverk.badges
@@ -488,6 +519,7 @@ local function texture(t)
     sheet(t.key, t.path, t.px and { t.px, t.py } or SIZES[t.set], t.frames)
     if t.stickers then sheet(t.key .. '_stickers', (t.path:gsub('%.png$', '_stickers.png'))) end
     if t.soul then sheet(t.key .. '_soul', t.soul) end
+    translate(t)
     textures[#textures + 1], by_key[t.key] = t, t
 end
 
@@ -504,6 +536,7 @@ local function pack(p)
         if on[p.textures[i]] == nil then on[p.textures[i]] = true end
     end
     packs[#packs + 1] = p
+    translate(p)
 end
 
 local function words(card, set, key, new)
@@ -554,6 +587,11 @@ end
 
 local main_menu = Game.main_menu
 function Game:main_menu(...)
+    for _, list in ipairs({ textures, packs }) do
+        for _, o in ipairs(list) do
+            if o.speak then o.speak() end
+        end
+    end
     for _, p in ipairs(packs) do
         for _, key in ipairs(p.textures) do
             if on[p.switch] and on[key] then apply(by_key[key]) end

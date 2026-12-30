@@ -68,6 +68,9 @@
     const o = (TEXT[type] || {})[key]; if (!o) return null;
     return { name: o[0], text: o[1].join('\n'), vars: o[2] || [], cols: o[3] || [], badge: o[4] || '', badgeColour: o[5] || '', colour: type === 'Blind' ? BLIND_COLOUR[key.slice(3)] || '' : '', before: o[6] || '', after: o[7] || '' };
   };
+  // A badge with only a new colour keeps the game's own word, which the game then shows in the player's language.
+  const OWN_BADGE = { Common: 'k_common', Uncommon: 'k_uncommon', Rare: 'k_rare', Legendary: 'k_legendary', Tarot: 'k_tarot', Planet: 'k_planet', 'Dwarf Planet': 'k_dwarf_planet', 'Planet?': 'k_planet_q', Spectral: 'k_spectral' };
+  const ownBadge = (type, key, c) => !(c.badge || '').trim() && c.badgeColour ? OWN_BADGE[((EN.text[type] || {})[key] || [])[4]] || '' : '';
   const badgeName = (type, key, c) => (c.badge || '').trim() || (c.badgeColour ? (original(type, key) || {}).badge || '' : '');
   const numbers = s => [...new Set([...String(s || '').matchAll(/#(\d+)#/g)].map(m => +m[1]))];
   // Number codes a new description leaves out, and ones the card doesn't have.
@@ -99,7 +102,7 @@
   const modName = b => (b.mod.name || '').trim() || (b.items[0] && b.items[0].pack.name || '').trim() || T('My Texture Pack');
   const modText = b => (b.mod.desc || '').trim() ? b.mod.desc : b.items.length === 1 ? b.items[0].pack.packText || '' : b.items.length ? T('Adds {packs}\nand {last}', { packs: b.items.slice(0, -1).map(x => x.pack.name || T('My Texture Pack')).join(',\n'), last: b.items[b.items.length - 1].pack.name || T('My Texture Pack') }) : '';
   // Names in other alphabets have no letters that work in a prefix, so those get a short code made from the name.
-  const codeOf = s => { let h = 5381; for (const c of s) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return 'pack_' + h.toString(36); };
+  const codeOf = (s, start = 'pack_') => { let h = 5381; for (const c of s) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return start + h.toString(36); };
   const prefixOf = b => {
     if (slug(b.mod.prefix)) return slug(b.mod.prefix);
     const n = modName(b), s = slug(n).slice(0, 24).replace(/_+$/, '');
@@ -112,6 +115,46 @@
   const hasArt = (type, c, key) => !!(c && (c.art || c.soul && canSoul(type, key)));
   // Keys of the cards in a set that change how a card looks, in vanilla order.
   const artKeys = set => TYPE[set.type].cards.map(c => c[0]).filter(k => hasArt(set.type, set.cards[k], k));
+
+  // ---- Translations ----------------------------------------------------
+  // A pack's texts can be there in the game's other languages too. Packs, sets, cards and mods keep theirs under
+  // tr[language][field], next to the main text, which players see wherever a translation is missing. A translation
+  // without a main text is left out.
+  const LANGS = I18N.LANGS.map(l => l[0]), gameLang = l => l === 'en' ? 'en-us' : l;
+  const langsOf = o => LANGS.filter(l => o.tr && o.tr[l] && Object.values(o.tr[l]).some(x => (x || '').trim()));
+  const inLang = (o, l, k) => (o[k] || '').trim() && o.tr && o.tr[l] && (o.tr[l][k] || '').trim() ? (/text|desc/i.test(k) ? o.tr[l][k] : o.tr[l][k].trim()) : '';
+  const cardIn = (c, l) => { const badge = inLang(c, l, 'badge'); return { name: inLang(c, l, 'name'), text: inLang(c, l, 'text'), badge, badgeColour: badge && c.badgeColour }; };
+  function translate(o, l, k, v) {
+    const all = { ...o.tr }, t = { ...all[l] }; if ((v || '').trim()) t[k] = v; else delete t[k];
+    if (Object.keys(t).length) all[l] = t; else delete all[l];
+    if (Object.keys(all).length) o.tr = all; else delete o.tr;
+  }
+  // The cards in a set whose text ends up in the download. Boosters of one kind share the first one's.
+  const wordy = (type, l) => { const seen = new Set(); return l.filter(({ key, c }) => { const k = textKey(type, key), yes = (c.name || '').trim() || (c.text || '').trim() || (c.badge || '').trim(); if (!yes || seen.has(k)) return false; seen.add(k); return true; }); };
+  // Everything there is to translate in a pack and its mod. Texts that are the same on the same card, like in two variants, are one.
+  function textsOf(p, mod) {
+    const out = [], by = {}, add = (part, id, k, o, more) => { if (!(o[k] || '').trim()) return; const x = `${part}|${id}|${k}|${o[k].trim()}`; if (by[x]) by[x].of.push(o); else out.push(by[x] = { id: x, part, k, main: o[k], of: [o], ...more }); };
+    add('pack', '', 'name', p); add('pack', '', 'packText', p);
+    if (mod) { add('mod', '', 'name', mod); add('mod', '', 'desc', mod); }
+    for (const s of orderedSets(p)) add('set', '', 'name', s, { type: s.type });
+    for (const l of skinsOf(p)) { const first = p.sets.find(x => x.id === (l[0].of || l[0].id)); add('skin', '', 'name', first); for (const s of l) add('skin', '', 'look', s); }
+    const cards = [...usable(p).filter(s => CAN_RENAME.includes(s.type)).flatMap(s => wordy(s.type, artKeys(s).filter(k => k !== 'c_base').map(key => ({ type: s.type, key, c: s.cards[key], hc: s.hc })))), ...textOnly(p)];
+    for (const { type, key, c } of cards) for (const k of ['name', 'text', ...(CAN_BADGE.includes(type) ? ['badge'] : [])]) add('card', type + ':' + key, k, c, { type, key, c });
+    return out;
+  }
+  // Names nobody chose, like "Jokers" and "Jokers 2", in another language. game is its file from lang/game/, or null for English.
+  function ownName(s, game) {
+    const m = [TYPE[s.type].title, TYPE[s.type].label, EN.label[s.type]].filter(Boolean).map(n => s.name === n ? [''] : s.name.startsWith(n) && s.name.slice(n.length).match(/^ \d+$/)).find(Boolean);
+    const n = m && !TYPE[s.type].mod && (game ? game.types[s.type] : EN.label[s.type]); return n ? n + m[0] : '';
+  }
+  const isDone = (x, l) => x.of.every(o => !!inLang(o, l, x.k));
+  // The languages a pack has been given, also ones without any text yet.
+  const packLangs = p => LANGS.filter(l => (p.langs || []).includes(l));
+  // Number codes the main text has and a translation doesn't, or that the card doesn't have at all.
+  const trTrouble = (x, l, t = inLang(x.of[0], l, x.k)) => {
+    if (x.part !== 'card' || x.k !== 'text' || !t) return { missing: [], unknown: [] };
+    const now = numbers(t), had = numbers(x.main); return { missing: had.filter(n => !now.includes(n)), unknown: codeTrouble(x.type, x.key, t).unknown.filter(n => !had.includes(n)) };
+  };
 
   // Unique AltTexture key for each set. Steamodded doesn't add the mod's prefix to a key that already
   // starts with it, so those get a different start.
@@ -132,7 +175,7 @@
     // Skins are always on offer. If a skin's first version is deleted, the next one takes its place.
     for (const s of p.sets.filter(isSkin)) {
       s.group = ''; s.on = true; const first = s.of && p.sets.find(x => x.id === s.of); if (!s.of) continue;
-      if (first && isSkin(first) && !first.of) s.name = first.name; else { const old = s.of; s.of = ''; p.sets.forEach(x => { if (x !== s && x.of === old) x.of = s.id; }); }
+      if (first && isSkin(first) && !first.of) { s.name = first.name; for (const l of LANGS) if (first.tr || s.tr) translate(s, l, 'name', ((first.tr || {})[l] || {}).name); } else { const old = s.of; s.of = ''; p.sets.forEach(x => { if (x !== s && x.of === old) x.of = s.id; }); }
     }
     for (const t of TYPES) {
       if (t.id === 'Skin') continue;
@@ -285,13 +328,13 @@
     : '{\n' + arr.reduce((l, k) => { const s = q(k) + ',', at = l.length - 1; if (l.length && (l[at] + ' ' + s).length < 88) l[at] += ' ' + s; else l.push(s); return l; }, []).map(s => pad + '    ' + s).join('\n') + '\n' + pad + '}';
   const hex = (s, d) => /^[0-9a-f]{6}$/i.test(String(s || '').replace('#', '')) ? String(s).replace('#', '').toUpperCase() : d;
 
-  function badgeKey(prefix, c) { return prefix + '_' + (slug(c.label) || 'badge') + (c.badgeColour ? '_' + hex(c.badgeColour, '').toLowerCase() : ''); }
+  function badgeKey(prefix, c) { const s = slug(c.label); return prefix + '_' + (c.own || (/[a-z]/.test(s) || !/\p{L}/u.test(c.label) ? s || 'badge' : codeOf(c.label, 'badge_'))) + (c.badgeColour ? '_' + hex(c.badgeColour, '').toLowerCase() : ''); }
 
   // Boosters share one name between the art variations: p_arcana_normal_1 -> p_arcana_normal
   const textKey = (type, key) => type === 'Booster' ? key.replace(/_\d+$/, '') : key;
 
   function textEntry(card, prefix, type, key, pad) {
-    const c = { ...card, label: badgeName(type, key, card) };
+    const c = { ...card, label: badgeName(type, key, card), own: ownBadge(type, key, card) };
     const out = [];
     if ((c.name || '').trim()) out.push(`${pad}    name = ${q(c.name.trim())},`);
     if ((c.text || '').trim()) out.push(`${pad}    text = {\n${lines(c.text).map(l => `${pad}        ${q(l)},`).join('\n')}\n${pad}    },`);
@@ -308,6 +351,18 @@
     return out.length ? `{\n${out.join('\n')}\n${pad}}` : '';
   }
 
+  // The same texts in each language, under the game's name for it. body(language) gives what goes in the table.
+  const langTable = (p, pad, body) => {
+    const l = packLangs(p).map(x => [gameLang(x), body(x)]).filter(x => x[1]);
+    return l.length ? `{\n${l.map(([k, v]) => `${pad}    ${luaKey(k)} = {\n${v}\n${pad}    },`).join('\n')}\n${pad}}` : '';
+  };
+  // A name for Steamodded to choose from, or just the name when it isn't translated.
+  const nameTable = (p, o, k, pad) => {
+    const l = packLangs(p).map(x => [gameLang(x), inLang(o, x, k)]).filter(x => x[1]);
+    return l.length ? `{\n${[['default', o[k]], ...l].map(([x, v]) => `${pad}    ${luaKey(x)} = ${q(v.trim())},`).join('\n')}\n${pad}}` : q(o[k].trim());
+  };
+  const textLines = (s, pad) => `{\n${lines(s).map(l => `${pad}    ${q(l)},`).join('\n')}\n${pad}}`;
+
   // Renames on cards that have no new art: applied by the pack itself.
   const textOnly = p => {
     const seen = new Set(), out = [];
@@ -318,7 +373,7 @@
 
   function buildLua(b) {
     const prefix = prefixOf(b), out = [`-- ${modName(b).replace(/[\r\n]+/g, ' ')}\n-- Made with Jimbo's Pack Factory\n`], badges = {};
-    const addBadge = (type, k, card) => { const c = { ...card, label: badgeName(type, k, card) }; if (c.label && CAN_BADGE.includes(type)) badges[badgeKey(prefix, c)] = c; };
+    const addBadge = (type, k, card) => { for (const x of [card, ...langsOf(card).map(l => cardIn(card, l))]) { const c = { ...x, label: badgeName(type, k, x), own: ownBadge(type, k, x) }; if (c.label && CAN_BADGE.includes(type)) badges[badgeKey(prefix, c)] = c; } };
     for (const { pack } of b.items) {
       for (const s of orderedSets(pack)) for (const [k, c] of Object.entries(s.cards)) if (hasArt(s.type, c, k)) addBadge(s.type, k, c);
       for (const e of textOnly(pack)) addBadge(e.type, e.key, e.c);
@@ -327,7 +382,7 @@
     if (art) out.push(`local AltTexture, TexturePack, Badges = assert(SMODS.load_file('textures.lua'))()\n`);
     for (const [k, c] of Object.entries(art ? badges : {})) {
       const colour = hex(c.badgeColour, '') ? `HEX('${hex(c.badgeColour)}')` : 'get_type_colour(self or card.config, card)';
-      out.push(`Badges.${k} = function(self, card, badges)\n    badges[#badges + 1] = create_badge(${q(c.label)}, ${colour}, nil, 1.2)\nend\n`);
+      out.push(`Badges.${k} = function(self, card, badges)\n    badges[#badges + 1] = create_badge(${c.own ? `localize('${c.own}')` : q(c.label)}, ${colour}, nil, 1.2)\nend\n`);
     }
     for (const { pack, key } of b.items) if (usable(pack).length) out.push(...packLua(pack, key, prefix));
     for (const { pack, key } of b.items) out.push(...skinLua(pack, key, prefix));
@@ -340,6 +395,8 @@
   function skinLua(p, key, prefix) {
     const names = setKeys(p, key, prefix), out = [], list = a => '{ ' + a.map(q).join(', ') + ' }';
     for (const looks of skinsOf(p)) {
+      // Steamodded has a place for translated palette names but looks for them under another key, so they're put there too.
+      const fixed = looks.some(s => (s.look || '').trim() && packLangs(p).some(x => inLang(s, x, 'look')));
       for (const s of looks) out.push(`SMODS.Atlas({\n    key = ${q(names[s.id])},\n    path = ${q(names[s.id] + '.png')},\n    px = 71,\n    py = 95,\n})\n`);
       for (const [suit] of SUITS) {
         const used = {}, pals = looks.map(s => {
@@ -347,9 +404,9 @@
           // Steamodded shows its own translated names for lc and hc, and any other key as it is.
           let id = (s.look || '').trim() || (s.hc ? 'hc' : 'lc'), n = 2; const first = id; while (used[id]) id = first + ' ' + n++; used[id] = 1;
           const colour = hex((s.colours || {})[suit], '');
-          return `        {\n            key = ${q(id)},\n            ranks = ${list(ranks)},\n            display_ranks = ${list([...ranks].reverse())},\n            atlas = ${q(prefix + '_' + names[s.id])},\n            pos_style = 'deck',${s.hc ? '\n            hc_default = true,' : ''}${colour ? `\n            colour = HEX(${q(colour)}),` : (s.look || '').trim() && s.hc ? `\n            colour = G.C.SO_2.${suit},` : ''}\n        },`;
+          return `        {\n            key = ${q(id)},\n            ranks = ${list(ranks)},\n            display_ranks = ${list([...ranks].reverse())},\n            atlas = ${q(prefix + '_' + names[s.id])},\n            pos_style = 'deck',${s.hc ? '\n            hc_default = true,' : ''}${colour ? `\n            colour = HEX(${q(colour)}),` : (s.look || '').trim() && s.hc ? `\n            colour = G.C.SO_2.${suit},` : ''}${fixed && (s.look || '').trim() && packLangs(p).some(x => inLang(s, x, 'look')) ? `\n            loc_txt = ${nameTable(p, s, 'look', '            ')},` : ''}\n        },`;
         }).filter(Boolean);
-        if (pals.length) out.push(`SMODS.DeckSkin({\n    key = ${q(names[looks[0].id] + '_' + suit.toLowerCase())},\n    suit = ${q(suit)},\n    loc_txt = ${q((looks[0].name || '').trim() || 'My Card Skin')},\n    palettes = {\n${pals.join('\n')}\n    },\n})\n`);
+        if (pals.length) out.push(`SMODS.DeckSkin({\n    key = ${q(names[looks[0].id] + '_' + suit.toLowerCase())},\n    suit = ${q(suit)},\n    loc_txt = ${(looks[0].name || '').trim() ? nameTable(p, looks[0], 'name', '    ') : q('My Card Skin')},\n    palettes = {\n${pals.join('\n')}\n    },${fixed ? `\n    process_loc_text = function(self)\n        SMODS.DeckSkin.process_loc_text(self)\n        local names = G.localization.misc.collab_palettes[self.key]\n        for i in ipairs(self.palettes) do names[i] = names[i .. ''] end\n    end,` : ''}\n})\n`);
       }
     }
     return out;
@@ -358,7 +415,7 @@
   function packLua(p, key, prefix) {
     const names = setKeys(p, key, prefix), order = orderedSets(p), extra = textOnly(p), out = [];
     for (const s of order) {
-      const L = layoutOf(s, isIconVariant(p, s)), k = names[s.id], a = [];
+      const L = layoutOf(s, isIconVariant(p, s)), k = names[s.id], a = []; let words = () => '';
       a.push(`    key = ${q(k)},`, `    set = ${q(setOf(s.type))},`, `    path = ${q(k + '.png')},`);
       const t = TYPE[s.type]; if (t.mod) a.push(`    needs = ${q(t.mod)},`);
       if (s.type === 'Logo' || t.mod && (t.w !== 71 || t.h !== 95)) a.push(`    px = ${L.w},`, `    py = ${L.h},`);
@@ -374,13 +431,16 @@
         if (l.length) a.push(`    ${kind}_art = { ${l.join(', ')} },`);
       }
       if (CAN_RENAME.includes(s.type)) {
-        const t = textTable(artKeys(s).filter(x => x !== 'c_base').map(key => ({ type: s.type, key, c: s.cards[key] })), prefix, '    ');
+        const l = artKeys(s).filter(x => x !== 'c_base').map(key => ({ type: s.type, key, c: s.cards[key] })), t = textTable(l, prefix, '    ');
+        words = x => textTable(wordy(s.type, l).map(e => ({ ...e, c: cardIn(e.c, x) })), prefix, '            ');
         if (t) a.push(`    localization = ${t},`);
       }
       const extra = (name, of) => { const l = artKeys(s).map(k => [k, of(s.cards[k])]).filter(x => x[1]); if (l.length) a.push(`    ${name} = {\n${l.map(([k, v]) => `        ${luaKey(k)} = ${v},`).join('\n')}\n    },`); };
       if (s.type === 'Blind') extra('blind_colours', c => hex(c.colour, '') && `HEX('${hex(c.colour)}')`);
       extra('hover_moves', c => c.soul && canSoul(s.type) && MOVES.some(m => m[0] && m[0] === c.move) && q(c.move));
       a.push(`    loc_txt = { name = ${q(s.name || nameOf(s.type))} },`);
+      const tr = langTable(p, '    ', x => { const n = inLang(s, x, 'name'), t = words(x); return [n && `            name = ${q(n)},`, t && `            localization = ${t},`].filter(Boolean).join('\n'); });
+      if (tr) a.push(`    translations = ${tr},`);
       out.push(`AltTexture({\n${a.join('\n')}\n})\n`);
     }
     const a = [`    key = ${q(key)},`, `    textures = ${listOf(order.map(s => prefix + '_' + names[s.id]), '    ')},`];
@@ -391,6 +451,8 @@
     if (loc) a.push('    localization = true,');
     const desc = lines(p.packText || T('A custom texture pack'));
     a.push(`    loc_txt = {\n        name = ${q(p.name || T('My Texture Pack'))},\n        text = {\n${desc.map(l => '            ' + q(l) + ',').join('\n')}\n        },${loc ? `\n        localization = ${loc},` : ''}\n    },`);
+    const tr = langTable(p, '    ', x => { const n = inLang(p, x, 'name'), d = inLang(p, x, 'packText'), t = textTable(extra.map(e => ({ ...e, c: cardIn(e.c, x) })), prefix, '            ', true); return [n && `            name = ${q(n)},`, d && `            text = ${textLines(d, '            ')},`, t && `            localization = ${t},`].filter(Boolean).join('\n'); });
+    if (tr) a.push(`    translations = ${tr},`);
     out.push(`TexturePack({\n${a.join('\n')}\n})\n`);
     return out;
   }
@@ -407,9 +469,19 @@
   // opening a mod here again and downloading it doesn't add it twice. The
   // empty line above it holds a space, so there's something to give it height in the game.
   const SITE = 'jimbospackfactory.com';
-  const modDesc = b => `${lines(modText(b).trim() ? modText(b) : T('A texture pack.')).join('\n')}\n \n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
-  function buildLoc(b) {
-    return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(modName(b))},\n                text = {\n${lines(modDesc(b)).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
+  const modDesc = (b, text = modText(b)) => `${lines(text.trim() ? text : T('A texture pack.')).join('\n')}\n \n{s:0.8}Made with {C:attention,s:0.8}Jimbo's Pack Factory{}\n{C:blue,s:0.8}${SITE}{}`;
+  // The mod's own name and description in a language, or null when neither is translated. A mod that takes them from its pack takes the translations too.
+  const modLangs = b => LANGS.filter(l => b.items.some(x => packLangs(x.pack).includes(l)));
+  function modIn(b, l) {
+    const p = b.items[0] && b.items[0].pack; if (!p || !modLangs(b).includes(l)) return null;
+    const name = (b.mod.name || '').trim() ? inLang(b.mod, l, 'name') : inLang(p, l, 'name');
+    const text = (b.mod.desc || '').trim() ? inLang(b.mod, l, 'desc') : b.items.length === 1 ? inLang(p, l, 'packText') : '';
+    return name || text ? { name: name.trim() || modName(b), text: text || modText(b) } : null;
+  }
+  // -> { default, fr, ... }: what goes in the mod's localization folder.
+  const buildLocs = b => Object.fromEntries([['default', buildLoc(b)], ...modLangs(b).map(l => [gameLang(l), modIn(b, l)]).filter(x => x[1]).map(([l, m]) => [l, buildLoc(b, m)])]);
+  function buildLoc(b, m = { name: modName(b), text: modText(b) }) {
+    return `return {\n    descriptions = {\n        Mod = {\n            ${luaKey(idOf(b))} = {\n                name = ${q(m.name)},\n                text = {\n${lines(modDesc(b, m.text)).map(l => '                    ' + q(lightText(l)) + ',').join('\n')}\n                },\n            },\n        },\n    },\n}\n`;
   }
 
   function buildJson(b) {
@@ -439,12 +511,12 @@
     for (const { pack } of b.items) if (pack.by && pack.by !== p.author) add('tip', T('"{pack}" is by {author}. Ask before you share it, and credit them.', { pack: pack.name, author: pack.by }));
     const other = [...new Set(b.items.flatMap(x => filled(x.pack)).map(s => TYPE[s.type].modName).filter(Boolean))];
     if (other.length) add('tip', N(other.length, 'Players only see your {mods} cards if they have that mod. Everything else works without it.', 'Players only see your {mods} cards if they have those mods. Everything else works without them.', { mods: and(other) }));
-    for (const { pack } of b.items) for (const x of checkPack(pack)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || T('Unnamed pack')}: ${x.msg}` : x.msg });
+    for (const { pack } of b.items) for (const x of checkPack(pack, p)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || T('Unnamed pack')}: ${x.msg}` : x.msg });
     return out;
   }
   const lower = s => I18N.lang !== 'en' ? s : s.toLowerCase(); // Other languages have capitals inside, or none.
   const onlySkins = p => filled(p).length > 0 && !usable(p).length;
-  function checkPack(p) {
+  function checkPack(p, mod) {
     const out = [], add = (level, msg, where) => out.push({ level, msg, where });
     const u = usable(p), all = filled(p), skins = skinsOf(p);
     if (!(p.name || '').trim() && !onlySkins(p)) add('stop', T('Give your pack a name.'), 'info');
@@ -479,6 +551,16 @@
       if (t.unknown.length) add('warn', T('{card} has no {codes}, so the game will show "ERROR" there.', { card: n, codes: or(t.unknown.map(x => `#${x}#`)) }), 'cards');
     }
 
+    for (const l of packLangs(p)) {
+      const name = I18N.LANGS.find(x => x[0] === l)[1], texts = textsOf(p, mod), done = texts.filter(x => isDone(x, l)).length, where = 'words:' + l;
+      for (const x of texts) {
+        const t = trTrouble(x, l), card = () => `${name}, ${cardInfo(x.type, x.key).name}`, codes = c => c.map(n => `#${n}#`);
+        if (t.missing.length) add('warn', T('{card}: the translation leaves out {codes}.', { card: card(), codes: codes(t.missing).join(I18N.comma) }), where);
+        if (t.unknown.length) add('warn', T('{card} has no {codes}, so the game will show "ERROR" there.', { card: card(), codes: or(codes(t.unknown)) }), where);
+      }
+      if (done < texts.length) add('tip', T('{language}: {done} of {all} texts translated. Players see your main text for the rest.', { language: name, done, all: texts.length }), where);
+    }
+
     // Same card in two sets that both start on: the later one wins.
     const owner = {}, clash = new Set();
     for (const s of orderedSets(p)) if (startsOn(p, s)) for (const k of artKeys(s)) {
@@ -500,7 +582,7 @@
     return out;
   }
 
-  const api = { CARD, TEXT, speak, englishName, lower, nameOf, setOf, like, canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
+  const api = { CARD, TEXT, speak, englishName, lower, nameOf, setOf, like, canSoul, MOVES, SUITS, RUNTIME, lookOf, isSkin, filled, skinsOf, SHOWN, hasArt, original, badgeName, codeTrouble, normalise, startsOn, newPack, newMod, addPack, bundle, fromV1, modName, modText, modDesc, checkPack, buildLoc, buildLocs, ownName, LANGS, inLang, translate, textsOf, isDone, packLangs, trTrouble, langsOf, TYPES, TYPE, CAN_SOUL, CAN_RENAME, CAN_BADGE, TEXT_ONLY, cardInfo, slug, hasText, newId, newSet, prefixOf, idOf, artKeys, setKeys, usable, iconSetOf, orderedSets, isIconVariant, malverkIcon, layoutOf, buildLua, buildJson, check, resolved, lines, textKey, hex };
   root.PM = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
