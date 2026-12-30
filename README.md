@@ -22,7 +22,7 @@ elsewhere don't count anything.
 
 The `game/` folder holds Balatro's original 2x sheets, so people can see the cards they are replacing. That art belongs to
 LocalThunk and is not covered by any licence here. If it ever has to go, delete the folder: the site keeps working and shows
-empty outlines instead. The browser tab icon, `favicon.ico` and `icon.png`, is the brush from the game's Paint Brush voucher. Exported packs only contain original art where the artist chose to use it, or under a changed Soul gem.
+empty outlines instead. The browser tab icon, `favicon.ico` and `icon.png`, is the brush from the game's Paint Brush voucher. The picture for shared links, `share.png`, shows four of the game's original cards. Exported packs only contain original art where the artist chose to use it, or under a changed Soul gem.
 
 ## What it supports
 
