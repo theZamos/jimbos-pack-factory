@@ -116,14 +116,17 @@
     all.map(e => { const t = e.matches('.gt'), box = t ? e.parentNode : e, st = getComputedStyle(box), room = box.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), w = t ? e.offsetWidth : Math.max(0, ...[...e.querySelectorAll('.rl')].map(l => { const g = document.createRange(); g.selectNodeContents(l); return g.getBoundingClientRect().width; })); return [e, t, room > 40 && w > room ? room / w : 1]; })
       .forEach(([e, t, k]) => { if (k < 1) t ? e.style.setProperty('--U', 56.25 * k * .99 + 'px') : e.style.fontSize = 18 * k * .99 + 'px'; });
   };
+  // A picture that wobbles under the pointer can't be measured, so it waits until the wobble is over.
+  const wobbling = e => e.getAnimations && e.getAnimations().some(a => a.animationName === 'wob');
   const snap = () => {
     shrink();
-    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches(':hover *, .ghost *'));
+    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches('.ghost *') && !wobbling(e));
     all.forEach(e => { e.style.left = e.style.top = ''; });
     const at = all.map(e => { const r = e.getBoundingClientRect(), off = v => Math.round(v * d) / d - v, page = e.closest('dialog') ? [0, 0] : [sx, sy]; return [off(r.left + page[0]), off(r.top + page[1])]; });
     all.forEach((e, i) => { e.style.left = at[i][0] + 'px'; e.style.top = at[i][1] + 'px'; });
   };
   let snapping = 0; const snapSoon = () => { cancelAnimationFrame(snapping); snapping = requestAnimationFrame(snap); };
+  document.addEventListener('animationend', e => { if (e.animationName === 'wob') snapSoon(); });
 
   // ---- Current set -----------------------------------------------------
   const byId = id => P.sets.find(s => s.id === id);
