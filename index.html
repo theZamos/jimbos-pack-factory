@@ -9,25 +9,7 @@
 <meta property="og:title" content="Jimbo's Pack Factory">
 <meta property="og:description" content="Make Balatro texture packs without code. Drop in your art, set up variants, and download a mod that's ready to install. Works with or without Malverk.">
 <meta name="twitter:card" content="summary">
-<meta name="theme-color" content="#374244">
-<script>
-// Dark mode is on for a dark system theme or Dark Reader. The site is already dark, and Dark Reader's recoloring hides the
-// background, so once it shows up, it is asked to leave the page alone (darkreader-lock) and only the swirl gets darker.
-(() => {
-  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
-  let reader = false;
-  const set = () => root.classList.toggle('dark', reader || system.matches);
-  const check = () => {
-    if (!root.hasAttribute('data-darkreader-mode') && !document.querySelector('meta[name="darkreader"]')) return;
-    look.disconnect(); reader = true; set();
-    const lock = document.createElement('meta'); lock.name = 'darkreader-lock'; document.head.append(lock);
-  };
-  const look = new MutationObserver(check);
-  look.observe(root, { attributes: true, attributeFilter: ['data-darkreader-mode'] });
-  look.observe(document.head, { childList: true });
-  system.addEventListener('change', set); set(); check();
-})();
-</script>
+<meta name="theme-color" content="#374244"><meta name="darkreader-lock">
 <link rel="icon" href="data:,">
 <link rel="preload" href="fonts/m6x11plus.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="css/style.css">

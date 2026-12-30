@@ -47,7 +47,7 @@ Not yet: cards added by other mods, and importing packs made elsewhere.
 | `js/runtime.js` | The `textures.lua` that goes into every texture mod. It makes the art work with or without Malverk. |
 | `js/files.js` | Images, sheets, zips and saving. |
 | `js/app.js` | The interface. |
-| `js/background.js` | The swirling background, adapted from the game's title screen. It has darker colors for dark mode and Dark Reader. |
+| `js/background.js` | The swirling background, adapted from the game's title screen. |
 
 An exported zip contains `pack-maker.project`, so the zip itself can be reopened and edited. Each pack keeps the key it got when
 it joined the mod (`pack`, `pack_2`, ...), so adding or removing others doesn't reset players' settings.
