@@ -152,7 +152,7 @@
     <div class="sets" role="group" aria-label="Colour versions of this skin">${looks.map(x => btn('set', `${esc(PM.lookOf(x))} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('version', looks.some(x => x.hc) ? '+ Add colours' : '+ Add high contrast', 'small green', s.id)}</div>` : ''}
     ${s ? `<label class="f" for="skinname"><span>Skin name</span><input type="text" id="skinname" data-setname="${s.of || s.id}" value="${esc(s.name)}" autocomplete="off"></label>
     ${more('skin', looks.length > 1 ? 'Settings for ' + esc(PM.lookOf(s)) : 'Colour settings', `<label class="f" for="look"><span>Name of these colours</span><input type="text" id="look" data-setlook="${s.id}" value="${esc(s.look)}" placeholder="${s.hc ? 'High contrast' : 'Low contrast'}" autocomplete="off"></label>
-      ${toggle('hc', s.id, s.hc, 'Use the high contrast originals for cards you leave out')}
+      ${toggle('hc', s.id, s.hc, 'Fill in missing cards with high contrast art')}
       <div class="row">${PM.SUITS.map(([n, a, b]) => `<label class="row" for="sc-${n}">${n} <input type="color" id="sc-${n}" data-suit="${n}" value="#${PM.hex((s.colours || {})[n], s.hc ? b : a)}"></label>`).join('')}${Object.keys(s.colours || {}).length ? btn('suitx', 'Use original colours', 'small grey', s.id) : ''}</div>
       <p class="hint">Suit colours are used wherever the game writes the suit's name.</p>
       ${l.length > 1 ? `<div>${btn('delset', looks.length > 1 ? 'Delete these colours' : 'Delete this skin', 'small', s.id)}</div>` : ''}`)}` : ''}`;
