@@ -54,7 +54,7 @@
   };
 
   const modIcon = () => M.modicon ? `<span class="pic" style="--w:34;--h:34">${imgTag(M.modicon)}</span>` : PF.game ? `<span class="pic" style="--w:34;--h:34">${orig('Tag', 0, 0)}</span>` : '<span class="pic none" style="--w:34;--h:34"></span>';
-  const modTip = () => { const b = bundle(), a = M.author.split(',').map(x => x.trim()).filter(Boolean); return `<div class="gt pack"><div class="gt-in">${PT.title(PM.modName(b), .5)}<div class="moddesc"><div class="auth">${a.length > 1 ? 'Authors' : 'Author'}: ${esc(a.join(', ') || 'Unknown')}</div><div class="gt-d"><div>${PT.render(PM.modText(b) || 'A texture pack.')}</div></div></div></div></div>`; };
+  const modTip = () => { const b = bundle(), a = M.author.split(',').map(x => x.trim()).filter(Boolean); return `<div class="gt pack"><div class="gt-in">${PT.title(PM.modName(b), .5)}<div class="moddesc"><div class="auth">${a.length > 1 ? 'Authors' : 'Author'}: ${esc(a.join(', ') || 'Unknown')}</div><div class="gt-d"><div>${PT.render(PM.modDesc(b))}</div></div></div></div></div>`; };
 
   // A text box that reads like the game until you click it, then shows the codes.
   const PICK = [['attention', 'orange'], ['red'], ['blue'], ['green'], ['money'], ['gold'], ['purple'], ['tarot'], ['planet'], ['spectral'], ['legendary'], ['enhanced'], ['inactive', 'faded'], ['white'], ['edition', 'pastel shift'], ['dark_edition', 'colour shift']];
@@ -225,7 +225,7 @@
       return `<div class="stage">${s ? iconButton(s, '', 'pack') : iconPic(null)}${packTip()}</div>${u.length > 1 ? `<div class="try"><p class="hint">Try the settings players will see:</p>${u.map(x => toggle('try', x.id, S.on.has(x.id), esc(x.name))).join('')}</div>` : ''}`;
     },
     checks: () => { const c = PM.check(bundle()), word = { stop: 'Fix this', warn: 'Check this', tip: 'Tip' }; return c.length ? `<ul class="checks">${['stop', 'warn', 'tip'].flatMap(l => c.filter(x => x.level === l)).map(x => `<li class="${x.level}"><span>${word[x.level]}: ${esc(x.msg)}</span>${x.where === 'mod' ? '' : btn('goto', 'Go there', 'small grey', x.where + '|' + (x.pack || ''))}</li>`).join('')}</ul>` : '<ul class="checks"><li class="good">Everything looks good.</li></ul>'; },
-    code: () => PT.hiCode(code()) || 'Add a description first.', modid: () => esc(PM.idOf(bundle())),
+    code: () => PT.hiCode(code()), modid: () => esc(PM.idOf(bundle())),
     grid: () => {
       const s = cur(), find = S.find.trim().toLowerCase(), pick = S.pick;
       const l = PM.TYPE[S.type].cards.filter(([k, n]) => { const c = s && s.cards[k]; if (S.type === 'Logo') return true; if (pick) return c && (c.art || c.soul || c.sticker); return (!find || n.toLowerCase().includes(find) || k.includes(find) || (c && (c.name || '').toLowerCase().includes(find))) && (S.show === 'all' || (S.show === 'done') === !!c); });
