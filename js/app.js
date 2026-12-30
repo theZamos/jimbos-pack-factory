@@ -72,11 +72,13 @@
   const codeHint = (type, key) => { const o = PM.original(type, key), n = o ? PT.codes(o.text) : []; return n.length ? `<p class="codes">${n.map(x => `<b>#${x}#</b> is ${esc(o.vars[x - 1])}`).join(', ')}. The game fills ${n.length > 1 ? 'these' : 'this'} in and keeps ${n.length > 1 ? 'them' : 'it'} up to date, so leave the code${n.length > 1 ? 's' : ''} in your text.</p>` : ''; };
 
   // ---- Pictures --------------------------------------------------------
-  const imgTag = (img, cls = '') => !img ? '' : img.f > 1 ? `<span class="strip"><img src="${PF.src(img)}" alt="" style="--n:${img.f};--t:${img.f / 10}s"></span>` : `<img class="${cls}" src="${PF.src(img)}" alt="" loading="lazy">`;
+  // Blinds move at the game's 10 frames a second. Starting from one clock keeps them in step, also when the page is redrawn.
+  const frames = n => `--n:${n};--t:${n / 10}s;--d:-${(performance.now() / 1000 % (n / 10)).toFixed(3)}s`;
+  const imgTag = (img, cls = '') => !img ? '' : img.f > 1 ? `<span class="strip"><img src="${PF.src(img)}" alt="" style="${frames(img.f)}"></span>` : `<img class="${cls}" src="${PF.src(img)}" alt="" loading="lazy">`;
   const hover = (img, k = 'hov', move = '') => img ? imgTag(img, k + ' sh m-' + move) + imgTag(img, k + ' m-' + move) : '';
   const orig = (type, x, y, cls = '', hc = false) => {
     const t = PM.TYPE[type], s = PF.sheetOf(type, hc); if (!s) return '';
-    return `<span class="o ${cls}" style="background-image:url(${s.url});--sw:${s.img.naturalWidth};--sh:${s.img.naturalHeight};--sx:${x * t.w * 2};--sy:${y * t.h * 2}"></span>`;
+    return `<span class="o ${cls} ${type === 'Blind' ? 'ani' : ''}" style="background-image:url(${s.url});--sw:${s.img.naturalWidth};--sh:${s.img.naturalHeight};--sx:${x * t.w * 2};--sy:${y * t.h * 2}${type === 'Blind' ? `;--fw:${t.w * 2};${frames(t.cols)}` : ''}"></span>`;
   };
   // What the game lets you pick up: every kind of card, and the blind you're playing. Tags, stakes and the logo stay put.
   const FIXED = ['Tag', 'Stake', 'Logo'];
@@ -114,14 +116,17 @@
     all.map(e => { const t = e.matches('.gt'), box = t ? e.parentNode : e, st = getComputedStyle(box), room = box.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight), w = t ? e.offsetWidth : Math.max(0, ...[...e.querySelectorAll('.rl')].map(l => { const g = document.createRange(); g.selectNodeContents(l); return g.getBoundingClientRect().width; })); return [e, t, room > 40 && w > room ? room / w : 1]; })
       .forEach(([e, t, k]) => { if (k < 1) t ? e.style.setProperty('--U', 56.25 * k * .99 + 'px') : e.style.fontSize = 18 * k * .99 + 'px'; });
   };
+  // A picture that wobbles under the pointer can't be measured, so it waits until the wobble is over.
+  const wobbling = e => e.getAnimations && e.getAnimations().some(a => a.animationName === 'wob');
   const snap = () => {
     shrink();
-    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches(':hover *, .ghost *'));
+    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches('.ghost *') && !wobbling(e));
     all.forEach(e => { e.style.left = e.style.top = ''; });
     const at = all.map(e => { const r = e.getBoundingClientRect(), off = v => Math.round(v * d) / d - v, page = e.closest('dialog') ? [0, 0] : [sx, sy]; return [off(r.left + page[0]), off(r.top + page[1])]; });
     all.forEach((e, i) => { e.style.left = at[i][0] + 'px'; e.style.top = at[i][1] + 'px'; });
   };
   let snapping = 0; const snapSoon = () => { cancelAnimationFrame(snapping); snapping = requestAnimationFrame(snap); };
+  document.addEventListener('animationend', e => { if (e.animationName === 'wob') snapSoon(); });
 
   // ---- Current set -----------------------------------------------------
   const byId = id => P.sets.find(s => s.id === id);
