@@ -143,7 +143,7 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 .checks .stop{background:#a8342c}.checks .warn{background:#8a5600}.checks .good{background:#25795a}
 pre{margin:0;overflow:auto;max-height:440px;font:15px/1.45 ui-monospace,Consolas,monospace;color:#dfe9ea;tab-size:4}
 /* Coloured codes. The coloured copy sits exactly behind a see-through text box. */
-.hl{display:grid;background:var(--well);clip-path:var(--px)}.hl:focus-within{box-shadow:inset 0 0 0 3px #ffb03b}
+.hl{display:grid;position:relative;background:var(--well);clip-path:var(--px)}.hl:focus-within{background:#ffb03b}.hl:focus-within::before{content:"";position:absolute;inset:var(--p);background:var(--well);clip-path:var(--px);z-index:-1}
 .hl>*{grid-area:1/1;margin:0;border:0;padding:12px 14px;font:20px/1.3 m6x11,"Courier New",monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;overflow:hidden;max-height:none;tab-size:4;color:#fff}
 .hl>textarea,.hl>textarea:focus{background:none;color:transparent;caret-color:#fff;resize:none;clip-path:none;height:100%}.hl>textarea::selection{background:#4584fa80;color:transparent}
 .h-dim{color:#93a5a9}.h-key{color:#7fd0ff}.h-val{color:#ffd58a}.h-num{color:#ffb03b}.h-str{color:#a5e0b8}.h-word{color:#ff9d95}.h-fn{color:#7fd0ff}.h-name{color:#d3b8f5}
