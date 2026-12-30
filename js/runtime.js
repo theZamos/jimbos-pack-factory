@@ -1,6 +1,6 @@
 // The Lua file that goes into every texture mod. It hands the textures to Malverk when that's installed,
 // applies them itself when it isn't, and adds what Malverk has no option for: blind colours, movement,
-// the locked and undiscovered cards in the collection, and the title logo.
+// the locked and undiscovered cards in the collection, the title logo, and what a pack changes besides art.
 (function (root) {
   root.PM_RUNTIME = String.raw`-- Makes this mod's textures work with or without Malverk.
 -- Made with Jimbo's Pack Factory
@@ -160,6 +160,92 @@ if not SMODS.PackMakerLogo then
     end
 end
 
+-- Malverk's menu lists how many cards of each type a pack changes, but shows a 0 for types where only the text or the
+-- locked and undiscovered cards change. For packs made with Jimbo's Pack Factory, leave the zeros out and count
+-- those changes on lines of their own. Shared by every mod, like the cards above.
+if Malverk and not SMODS.PackMakerChanges then
+    local L = { packs = {} }
+    SMODS.PackMakerChanges = L
+
+    local function line(...)
+        local row = { n = G.UIT.R, nodes = {} }
+        for i, part in ipairs({ { localize('b_change') .. ' ' }, ... }) do
+            row.nodes[i] = { n = G.UIT.C, nodes = { { n = G.UIT.T, config = {
+                text = part[1], scale = 0.28 * G.LANG.font.DESCSCALE, colour = part[2] or G.C.UI.TEXT_DARK,
+            } } } }
+        end
+        return row
+    end
+
+    local function label(set)
+        return { localize(AltTextures_Utils.loc_keys[set]), G.C.SECONDARY_SET[set] or G.C.IMPORTANT }
+    end
+
+    function L.lines(pack)
+        local order, count, names, texts = {}, {}, 0, 0
+        local hidden = { locked = {}, undiscovered = {} }
+        local function words(new)
+            if new.name then names = names + 1 end
+            if new.text then texts = texts + 1 end
+        end
+        -- Like Malverk's own numbers, these count every version of a card.
+        for _, key in ipairs(pack.textures) do
+            local t = AltTextures[key]
+            if not count[t.set] then order[#order + 1] = t.set end
+            count[t.set] = (count[t.set] or 0) + #t.keys
+            for _, new in pairs(t.localization or {}) do words(new) end
+            for kind, sets in pairs(hidden) do
+                for set in pairs(t[kind .. '_art'] or {}) do sets[set] = (sets[set] or 0) + 1 end
+            end
+        end
+        for _, new in pairs(pack.loc_txt.localization or {}) do words(new) end
+
+        local rows = {}
+        local function add(n, ...)
+            if n > 0 then rows[#rows + 1] = line({ n .. ' ' }, ...) end
+        end
+        for _, set in ipairs(order) do add(count[set], label(set)) end
+        -- Colours that none of the types above use.
+        add(names, { 'Names', G.C.PALE_GREEN })
+        add(texts, { 'Descriptions', G.C.PALE_GREEN })
+        -- Name the type when there is just one. Not all of them are cards, so together they are textures.
+        for _, kind in ipairs({ 'locked', 'undiscovered' }) do
+            local n, sets, word = 0, hidden[kind], kind == 'locked' and 'Locked ' or 'Undiscovered '
+            for _, some in pairs(sets) do n = n + some end
+            local set = next(sets)
+            if set and not next(sets, set) then add(n, { word, G.C.ETERNAL }, label(set)) else add(n, { word .. 'Textures', G.C.ETERNAL }) end
+        end
+        return rows
+    end
+
+    -- Malverk's own list, somewhere in the hover box it made.
+    local function find(node)
+        local box = node.config and node.config.object
+        local first = box and box.definition
+        for _ = 1, 3 do first = first and first.nodes and first.nodes[1] end
+        local text = first and first.config and first.config.text
+        if type(text) == 'string' and text:find(localize('b_change') .. ' ', 1, true) == 1 then return node.config end
+        for _, child in pairs(node.nodes or {}) do
+            local found = type(child) == 'table' and find(child)
+            if found then return found end
+        end
+    end
+
+    local hover = Node.hover
+    function Node:hover(...)
+        local pack = self.params and L.packs[self.params.texture_pack or '']
+        local list = pack and not self.children.h_popup and self.config.h_popup and find(self.config.h_popup)
+        if list then
+            list.object:remove()
+            list.object = UIBox({
+                definition = { n = G.UIT.ROOT, config = { colour = G.C.CLEAR, align = 'cm' }, nodes = L.lines(pack) },
+                config = { offset = { x = 0, y = 0 } },
+            })
+        end
+        return hover(self, ...)
+    end
+end
+
 -- Blind colours and movement only apply while the card really shows this mod's art.
 local function finish()
     for _, t in ipairs(textures) do
@@ -216,7 +302,9 @@ if Malverk then
         textures[#textures + 1], SMODS.PackMakerLocked.textures[t.key] = t, t
     end, function(p)
         for key in pairs(p.loc_txt.localization or {}) do changed[key] = true end
-        return TexturePack(p)
+        p = TexturePack(p)
+        SMODS.PackMakerChanges.packs[p.key] = p
+        return p
     end, Malverk.badges
 end
 
