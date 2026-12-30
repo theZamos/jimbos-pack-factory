@@ -356,11 +356,20 @@
 
   // Motion copied from Card:draw and Game:update. Letters use CSS; these need two sines at once.
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), hovs = document.getElementsByClassName('hov'), gems = document.getElementsByClassName('gem'); let lastTint = 0;
-  // Size, tilt and shift in percent of the card, the same as in runtime.js.
-  const MOVE = { still: () => [.07, 0, 0, 0], sway: t => [.07, .2 * Math.sin(2 * t), 0, 0], bounce: t => [.07, 0, 0, -6.54 * Math.abs(Math.sin(2.5 * t))], spin: t => [.07, 1.5 * t % (2 * Math.PI), 0, 0], pulse: t => [.08 + .08 * Math.sin(3 * t), 0, 0, 0], circle: t => [.07, 0, 4.39 * Math.cos(2 * t), 3.27 * Math.sin(2 * t)], hologram: t => [.14 + .04 * Math.sin(1.8 * t), .1 * Math.sin(1.219 * t), 0, 0] };
+  // Size, tilt, shift, then how far down the shadow falls and its size, the same as in runtime.js. Shifts are in percent of the card.
+  const MOVE = {
+    still: () => [.07, 0, 0, 0, 3.63, .07],
+    sway: t => [.07, .2 * Math.sin(2 * t), 0, 0, 3.63, .07],
+    bounce: t => { const up = Math.abs(Math.sin(2.5 * t)); return [.07, 0, 0, -6.54 * up, 1.82, .07 - .07 * up]; },
+    spin: t => [.07, 1.5 * t % (2 * Math.PI), 0, 0, 3.63, .07],
+    pulse: t => { const size = .08 + .08 * Math.sin(3 * t); return [size, 0, 0, 0, .73 + 36.35 * size, size]; },
+    circle: t => { const y = 3.27 * Math.sin(2 * t); return [.07, 0, 4.39 * Math.cos(2 * t), y, y + 3.63, .07]; },
+    hologram: t => [.14 + .04 * Math.sin(1.8 * t), .1 * Math.sin(1.219 * t), 0, 0, 0, 0], // No shadow, as in the game.
+  };
   const pose = (els, s, r, t) => { for (const e of els) e.style.transform = (() => {
-      const sh = e.classList.contains('sh'), f = MOVE[(/ m-(\w+)/.exec(e.className) || [])[1]], [S1, R1, x, y] = f ? f(t) : [s, r, 0, 0];
-      return `translate(${x}%,${(sh ? 3.63 + 1.09 * Math.sin(1.8 * t) : y).toFixed(2)}%) rotate(${R1.toFixed(4)}rad) scale(${(1 + S1).toFixed(4)})`;
+      const sh = e.classList.contains('sh'), f = MOVE[(/ m-(\w+)/.exec(e.className) || [])[1]];
+      const [size, tilt, x, y, shY, shSize] = f ? f(t) : [s, r, 0, 0, 3.63 + 1.09 * Math.sin(1.8 * t), s];
+      return `translate(${x.toFixed(2)}%,${(sh ? shY : y).toFixed(2)}%) rotate(${tilt.toFixed(4)}rad) scale(${(1 + (sh ? shSize : size)).toFixed(4)})`;
     })(); };
   const tick = ms => {
     const t = calm.matches ? 0 : ms / 1000, f = t - Math.floor(t);
