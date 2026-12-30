@@ -31,6 +31,7 @@ empty outlines instead. Exported packs only contain original art where the artis
 - Locked and undiscovered cards, vouchers, booster packs, decks, tags and blinds, as shown in the collection. The floating question mark can be replaced or hidden
 - Saving any card or whole sheet, yours or the original, at 1x or 2x
 - A crop screen for images that are the wrong size
+- Cards you can pick up and swing around, with the game's own motion
 - Variants, and pack icons that follow the player's choice
 - New names and descriptions, custom badges
 - Balatro's text colours and effects. Underline, strikethrough, outline and custom colours need a recent Steamodded
@@ -48,6 +49,7 @@ Not yet: cards added by other mods, and importing packs made elsewhere.
 | `js/runtime.js` | The `textures.lua` that goes into every texture mod. It makes the art work with or without Malverk. |
 | `js/files.js` | Images, sheets, zips and saving. |
 | `js/app.js` | The interface. |
+| `js/drag.js` | Picking up cards: they tilt, swing and spring back as in the game. Also the sway of the title screen card. |
 | `js/background.js` | The swirling background, adapted from the game's title screen. |
 
 An exported zip contains `pack-maker.project`, so the zip itself can be reopened and edited. Each pack keeps the key it got when
