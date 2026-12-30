@@ -78,12 +78,14 @@
     const t = PM.TYPE[type], s = PF.sheetOf(type, hc); if (!s) return '';
     return `<span class="o ${cls}" style="background-image:url(${s.url});--sw:${s.img.naturalWidth};--sh:${s.img.naturalHeight};--sx:${x * t.w * 2};--sy:${y * t.h * 2}"></span>`;
   };
+  // What the game lets you pick up: every kind of card, and the blind you're playing. Tags, stakes and the logo stay put.
+  const FIXED = ['Tag', 'Stake', 'Logo'];
   const pic = (type, key, c, cls = '', hc = false) => {
     const t = PM.TYPE[type], has = PM.hasArt(type, c, key), i = PM.cardInfo(type, key), z = PM.SHOWN[key] || {};
-    cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '');
+    cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '') + (FIXED.includes(type) || !has && !PF.game ? '' : ' drag');
     if (i.hidden) return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}">${has && c.art ? imgTag(c.art) : orig(type, i.x, i.y)}${has && c.soul ? hover(c.soul) : i.soul && !(has && c.nomark) ? orig('Enhanced', i.soul.x, i.soul.y, 'hov sh') + orig('Enhanced', i.soul.x, i.soul.y, 'hov') : ''}</span>`;
     // The game puts a card in front of the logo, 1.32 card sizes on a logo 14.3 units wide.
-    if (type === 'Logo') return `<span class="pic logo ${cls} ${has || PF.game ? '' : 'none'}" style="--w:${t.w};--h:${t.h}">${has ? imgTag(c.art) : orig(type, i.x, i.y)}<span class="ace">${orig('Enhanced', 1, 0)}${orig('Skin', 12, 3)}</span></span>`;
+    if (type === 'Logo') return `<span class="pic logo ${cls} ${has || PF.game ? '' : 'none'}" style="--w:${t.w};--h:${t.h}">${has ? imgTag(c.art) : orig(type, i.x, i.y)}<span class="ace drag">${orig('Enhanced', 1, 0)}${orig('Skin', 12, 3)}</span></span>`;
     const gem = key !== 'c_soul' ? '' : c && c.soul ? hover(c.soul, 'gem') : orig('Seal', 0, 1, 'gem sh') + orig('Seal', 0, 1, 'gem');
     return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}${z.top ? `;--cut:${((1 - z.top / 95) * 100).toFixed(2)}%` : ''}">${type === 'Skin' ? orig('Enhanced', 1, 0) || '<span class="o face"></span>' : ''}${has ? imgTag(c.art) + (key === 'c_soul' ? '' : hover(c.soul, 'hov', c.move)) : orig(type, i.x, i.y, '', hc) + (i.soul ? orig(type, i.soul.x, i.soul.y, 'hov sh') + orig(type, i.soul.x, i.soul.y, 'hov') : '')}${gem}</span>`;
   };
@@ -92,7 +94,7 @@
     if (PM.isSkin(s)) { const l = PM.artKeys(s), k = ['S_A', 'H_K', 'S_K', 'D_K', 'C_K', 'H_Q', 'S_Q'].find(x => l.includes(x)) || l[l.length - 1]; return pic('Skin', k, s.cards[k], cls); }
     const L = PM.layoutOf(s, true), keys = PM.artKeys(s), k = keys.includes(s.iconKey) ? s.iconKey : keys[0], c = s.cards[k], t = PM.TYPE[s.type];
     const hov = L.soulKeys && L.soulKeys.includes(L.keys[0]) ? s.cards[L.keys[0]] : null;
-    return `<span class="pic ${cls} ${s.type === 'Logo' ? 'logoicon' : ''}" style="--w:${t.w};--h:${t.h}">${imgTag(s.iconArt || c.art)}${hov ? hover(hov.soul, 'hov', hov.move) : ''}</span>`;
+    return `<span class="pic drag ${cls} ${s.type === 'Logo' ? 'logoicon' : ''}" style="--w:${t.w};--h:${t.h}">${imgTag(s.iconArt || c.art)}${hov ? hover(hov.soul, 'hov', hov.move) : ''}</span>`;
   };
   const packPic = p => iconPic(PM.iconSetOf(p) || PM.filled(p)[0]);
   const iconButton = (s, cls, arg) => `<button type="button" class="iconbtn" data-act="icon" data-arg="${arg || s.id}">${iconPic(s, cls)}<span class="btn small blue">Change icon</span></button>`;
@@ -114,7 +116,7 @@
   };
   const snap = () => {
     shrink();
-    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches(':hover *'));
+    const d = window.devicePixelRatio || 1, sx = window.scrollX, sy = window.scrollY, all = [...document.querySelectorAll('.pic, #crop, .modicon')].filter(e => !e.matches(':hover *, .ghost *'));
     all.forEach(e => { e.style.left = e.style.top = ''; });
     const at = all.map(e => { const r = e.getBoundingClientRect(), off = v => Math.round(v * d) / d - v, page = e.closest('dialog') ? [0, 0] : [sx, sy]; return [off(r.left + page[0]), off(r.top + page[1])]; });
     all.forEach((e, i) => { e.style.left = at[i][0] + 'px'; e.style.top = at[i][1] + 'px'; });

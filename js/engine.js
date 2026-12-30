@@ -405,14 +405,17 @@
     if (p.modId && !/^[A-Za-z0-9_-]+$/.test(p.modId)) add('stop', 'The mod ID can only use letters, numbers, _ and -.');
     if (/^(malverk|steamodded|balatro|lovely)$/i.test(idOf(b)) || /^(malverk|smods|alt_tex|texpack|b|c|j|m|p|v|e)$/i.test(prefixOf(b))) add('stop', `"${prefixOf(b)}" is already used by the game or another mod. Pick a different name or prefix.`);
     if (!/^\d+\.\d+\.\d+([~.a-zA-Z0-9-]*)$/.test(p.version || '')) add('stop', 'The version should look like 1.0.0.');
+    // Only the Mods menu shows a name when there's nothing but card skins, so that's the one to ask for.
+    const first = b.items[0] && b.items[0].pack; if (first && !(p.name || '').trim() && !(first.name || '').trim() && onlySkins(first)) add('stop', 'Give your mod a name.');
     for (const { pack } of b.items) if (pack.by && pack.by !== p.author) add('tip', `"${pack.name}" is by ${pack.by}. Ask before you share it, and credit them.`);
     for (const { pack } of b.items) for (const x of checkPack(pack)) out.push({ ...x, pack: pack.id, msg: b.items.length > 1 ? `${pack.name || 'Unnamed pack'}: ${x.msg}` : x.msg });
     return out;
   }
+  const onlySkins = p => filled(p).length > 0 && !usable(p).length;
   function checkPack(p) {
     const out = [], add = (level, msg, where) => out.push({ level, msg, where });
     const u = usable(p), all = filled(p), skins = skinsOf(p);
-    if (!(p.name || '').trim()) add('stop', 'Give your pack a name.', 'info');
+    if (!(p.name || '').trim() && !onlySkins(p)) add('stop', 'Give your pack a name.', 'info');
     if (!all.length) add('stop', 'Add art to at least one card.', 'cards');
     if (u.length && !(p.packText || '').trim()) add('tip', 'There is no description for the Textures menu.', 'info');
 

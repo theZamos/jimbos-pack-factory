@@ -65,7 +65,7 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(96px,calc(var(--w)*2*var(--u) + 8px)),1fr));gap:18px 12px}
 .slot{background:none;border:0;color:#fff;font:inherit;padding:0;cursor:pointer;display:grid;gap:7px;justify-items:center;align-content:start;text-align:center;line-height:1.05}
 .slot small{color:#ffb03b;font-size:18px}
-.slot:hover .pic{animation:wob .28s steps(4)}
+.slot:hover:not(.moved) .pic{animation:wob .28s steps(4)}
 @keyframes wob{40%{transform:rotate(-2.5deg) scale(1.05)}75%{transform:rotate(1.5deg) scale(1.03)}}
 .slot.drop .pic,.dropz.drop,.well.drop{outline:4px dashed #ffb03b;outline-offset:3px}
 .slot.picked .pic{outline:4px solid #ffb03b;outline-offset:3px}
@@ -74,11 +74,18 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 .pic.big{--s:var(--ub)}
 .pic img,.pic .o{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
 .pic .o{background-repeat:no-repeat;background-size:calc(var(--sw)*var(--s)) calc(var(--sh)*var(--s));background-position:calc(var(--sx)*-1*var(--s)) calc(var(--sy)*-1*var(--s))}
-.grid .pic.old .o:not(.sh){opacity:.38;filter:saturate(.5)}
+:is(.grid,.ghost.dim) .pic.old .o:not(.sh){opacity:.38;filter:saturate(.5)}
 /* The title logo. Its icon is as wide as a card, like in Malverk's menu, and .ace is the card the game puts in front. */
 .pic.logo{--s:var(--ul)}.pic.logoicon{--s:calc(var(--u)*71/333)}.pic.logoicon img{image-rendering:auto}
 .ace{--s:calc(var(--ul)*.887);position:absolute;left:50%;top:50%;width:calc(142*var(--s));height:calc(190*var(--s));translate:-50% -50%}
 .grid.one,.edit.one,.cropper.one{grid-template-columns:minmax(0,1fr)}.cropper.one #crop{margin:auto}
+/* Things you can pick up. A copy (.ghost) moves while the real one is hidden, see drag.js. */
+.drag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.show .drag,.stage>.drag,.ace.drag{cursor:grab}.away{visibility:hidden}
+.ghost{position:fixed;inset:0 auto auto 0;width:0;height:0;margin:0;padding:0;border:0;background:none;color:inherit;overflow:visible;pointer-events:none;z-index:99}
+.ghost .lifted{left:0!important;top:0!important;margin:0!important;translate:none;transform:none!important;animation:none!important;outline:0!important}
+/* Untouched cards are faded in the list, but solid while they're held. */
+.ghost .old .o{transition:opacity .15s,filter .15s}
+.dragging,.dragging *{cursor:grabbing!important}
 /* Wee Joker is drawn at 70%, so it can't stay on whole pixels. Some others only show their top part. */
 .pic.wee{--s:calc(var(--u)*.7);margin:calc(var(--h)*.3*var(--u)) auto}.pic.big.wee{--s:calc(var(--ub)*.7);margin-block:calc(var(--h)*.3*var(--ub))}
 .pic.wee img,.pic.wee .o{image-rendering:auto}.pic.wee .o{clip-path:inset(.6px)}
@@ -89,7 +96,7 @@ details>summary{cursor:pointer;font-size:22px;padding:8px 0;color:#ffb03b}
 /* The clip hides the edge line browsers draw on turning images. */
 .pic .hov,.pic .gem{will-change:transform;clip-path:inset(.6px)}
 .pic .sh{filter:brightness(0);opacity:.3}
-.grid .pic.old .sh{opacity:.12}
+:is(.grid,.ghost.dim) .pic.old .sh{opacity:.12}
 .pic .face{background:#fff;border-radius:6px}.hl-b{font-weight:400;color:#ffb03b}
 .pic .m-hologram:not(.sh){filter:grayscale(1) sepia(1) hue-rotate(150deg) saturate(4) brightness(1.15);opacity:.75}.pic .m-hologram.sh{display:none}
 .dropz{padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
