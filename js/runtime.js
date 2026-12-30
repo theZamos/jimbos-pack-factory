@@ -6,19 +6,35 @@
 -- Made with Jimbo's Pack Factory
 local mod, textures = SMODS.current_mod, {}
 
--- Ways a hovering layer can move: size, tilt, and how far to shift it.
+-- Ways a hovering layer can move: size, tilt, how far to shift it, then how far down its shadow falls and the shadow's size.
+-- A layer that stays at one height keeps its shadow at one distance. One that rises or lands changes it.
 local MOVES = {
-    still = function() return 0.07, 0, 0, 0 end,
-    sway = function(t) return 0.07, 0.2 * math.sin(2 * t), 0, 0 end,
-    bounce = function(t) return 0.07, 0, 0, -0.18 * math.abs(math.sin(2.5 * t)) end,
-    spin = function(t) return 0.07, (1.5 * t) % (2 * math.pi), 0, 0 end,
-    pulse = function(t) return 0.08 + 0.08 * math.sin(3 * t), 0, 0, 0 end,
-    circle = function(t) return 0.07, 0, 0.09 * math.cos(2 * t), 0.09 * math.sin(2 * t) end,
+    still = function() return 0.07, 0, 0, 0, 0.1, 0.07 end,
+    sway = function(t)
+        return 0.07, 0.2 * math.sin(2 * t), 0, 0, 0.1, 0.07
+    end,
+    -- The shadow stays on the card and shrinks as the layer jumps away from it.
+    bounce = function(t)
+        local up = math.abs(math.sin(2.5 * t))
+        return 0.07, 0, 0, -0.18 * up, 0.05, 0.07 - 0.07 * up
+    end,
+    spin = function(t)
+        return 0.07, (1.5 * t) % (2 * math.pi), 0, 0, 0.1, 0.07
+    end,
+    -- Growing looks like coming closer, so the shadow falls further away.
+    pulse = function(t)
+        local size = 0.08 + 0.08 * math.sin(3 * t)
+        return size, 0, 0, 0, 0.02 + size, size
+    end,
+    circle = function(t)
+        local x, y = 0.09 * math.cos(2 * t), 0.09 * math.sin(2 * t)
+        return 0.07, 0, x, y, y + 0.1, 0.07
+    end,
 }
 
 local function mover(name)
     return function(card, size, tilt)
-        local layer, t, x, y = card.children.floating_sprite, G.TIMERS.REAL, 0, 0
+        local layer, t = card.children.floating_sprite, G.TIMERS.REAL
         if not layer then return end
         if name == 'hologram' then
             local was = card.hover_tilt
@@ -27,8 +43,10 @@ local function mover(name)
             card.hover_tilt = was
             return
         end
-        if MOVES[name] then size, tilt, x, y = MOVES[name](t) end
-        layer:draw_shader('dissolve', 0, nil, nil, card.children.center, size, tilt, x, 0.1 + 0.03 * math.sin(1.8 * t), nil, 0.6)
+        -- Anything else moves like the game's own layers.
+        local x, y, shadow_y, shadow_size = 0, 0, 0.1 + 0.03 * math.sin(1.8 * t), size
+        if MOVES[name] then size, tilt, x, y, shadow_y, shadow_size = MOVES[name](t) end
+        layer:draw_shader('dissolve', 0, nil, nil, card.children.center, shadow_size, tilt, x, shadow_y, nil, 0.6)
         layer:draw_shader('dissolve', nil, nil, nil, card.children.center, size, tilt, x, y)
     end
 end
