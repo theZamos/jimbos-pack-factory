@@ -1,6 +1,6 @@
 // Zip reading/writing, image handling, sheet drawing, and saving in the browser.
 (function () {
-  const F = window.PF = {};
+  const F = window.PF = {}, { T } = window.I18N;
   const enc = new TextEncoder(), dec = new TextDecoder();
 
   // ---- Zip -------------------------------------------------------------
@@ -33,7 +33,7 @@
     const tail = Math.min(file.size, 70000), t = new DataView(await file.slice(file.size - tail).arrayBuffer());
     let e = t.byteLength - 22;
     while (e >= 0 && t.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw new Error('not a zip');
+    if (e < 0) throw new Error(T('That zip could not be read.'));
     const n = t.getUint16(e + 10, true), size = t.getUint32(e + 12, true), cd = t.getUint32(e + 16, true);
     const start = file.size - tail + e - size, base = start - cd;
     const buf = await file.slice(start, start + size).arrayBuffer(), v = new DataView(buf), out = {};
@@ -56,13 +56,13 @@
   // Stored art: {a: 1x data URL, b: 2x data URL, f: frames}. Either size may be missing.
   const cache = new Map();
   F.load = src => {
-    if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { cache.delete(src); no(new Error('That image could not be read.')); }; i.src = src; }));
+    if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { cache.delete(src); no(new Error(T('That image could not be read.'))); }; i.src = src; }));
     if (cache.size > 900) cache.delete(cache.keys().next().value);
     return cache.get(src);
   };
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; return [c, g]; };
   F.canvas = canvas;
-  F.fromFile = async file => { const u = URL.createObjectURL(file); try { const i = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`"${file.name}" could not be read as an image.`)); i.src = u; }); const [c, g] = canvas(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); return c; } finally { URL.revokeObjectURL(u); } };
+  F.fromFile = async file => { const u = URL.createObjectURL(file); try { const i = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(T('"{file}" could not be read as an image.', { file: file.name }))); i.src = u; }); const [c, g] = canvas(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); return c; } finally { URL.revokeObjectURL(u); } };
   F.src = img => img ? (img.b || img.a) : '';
 
   F.crop = (src, x, y, w, h, tw = w, th = h) => { const [c, g] = canvas(tw, th); g.drawImage(src, x, y, w, h, 0, 0, tw, th); return c; };
@@ -95,7 +95,7 @@
   F.sized = async (img, w, h, scale) => { const i = await F.load((scale === 2 ? img.b : img.a) || img.a || img.b), W = w * (img.f || 1) * scale; return F.crop(i, 0, 0, i.naturalWidth, i.naturalHeight, W, h * scale); };
   // A set drawn in the game's own layout, with the original art wherever nothing was changed.
   F.fullSheet = async (set, scale) => {
-    const t = PM.TYPE[set.type], g = F.game && F.sheetOf(set.type, set.hc).img, w = t.w * scale, h = t.h * scale, [c, x] = canvas(w * t.cols, h * t.rows), done = {};
+    const t = PM.TYPE[set.type], o = F.sheetOf(set.type, set.hc), g = o && o.img, w = t.w * scale, h = t.h * scale, [c, x] = canvas(w * t.cols, h * t.rows), done = {};
     if (g) x.drawImage(g, 0, 0, g.naturalWidth, g.naturalHeight, 0, 0, c.width, c.height);
     for (const k of PM.artKeys(set)) {
       const i = PM.cardInfo(set.type, k), a = set.cards[k], at = i.x + ',' + i.y; if (done[at]) continue; done[at] = 1; // Wee Joker shares Joker's spot
@@ -109,10 +109,10 @@
   };
 
   F.packFiles = async (b, project) => {
-    const dir = PM.idOf(b) + '/', loc = PM.buildLoc(b), out = [
+    const dir = PM.idOf(b) + '/', out = [
       { name: dir + PM.idOf(b) + '.json', data: PM.buildJson(b) }, { name: dir + 'main.lua', data: PM.buildLua(b) }];
     if (b.items.some(x => PM.usable(x.pack).length)) out.push({ name: dir + 'textures.lua', data: PM.RUNTIME });
-    if (loc) out.push({ name: dir + 'localization/default.lua', data: loc });
+    for (const [l, loc] of Object.entries(PM.buildLocs(b))) out.push({ name: `${dir}localization/${l}.lua`, data: loc });
     for (const scale of [1, 2]) {
       const put = async (name, cells, cols, rows, w, h) => out.push({ name: `${dir}assets/${scale}x/${name}.png`, data: await png(await F.sheet(cells, cols, rows, w, h, scale)) });
       for (const { pack: p, key } of b.items) {
@@ -131,7 +131,8 @@
     if (project) out.push({ name: dir + 'pack-maker.project', data: F.project(b.items.map(x => x.pack), b.mod) });
     return out;
   };
-  F.project = (packs, mod) => JSON.stringify({ v: 2, mod: mod || null, packs });
+  // Packs with cards from other mods also carry what those cards are called, but none of their original art.
+  F.project = (packs, mod) => { const cards = PM.cardFiles(packs); return JSON.stringify({ v: 2, mod: mod || null, packs, ...(cards.length && { cards }) }); };
 
   // ---- Saved in this browser -------------------------------------------
   let dbp;
@@ -145,10 +146,22 @@
   F.game = null;     // {file: {url, img}}
   F.loadGame = async () => {
     const got = {};
-    await Promise.all([...new Set(PM.TYPES.flatMap(t => t.file2 ? [t.file, t.file2] : [t.file]))].map(async f => { const url = 'game/' + f; got[f] = { url, img: await F.load(url) }; }));
+    await Promise.all([...new Set(PM.TYPES.filter(t => !t.mod).flatMap(t => t.file2 ? [t.file, t.file2] : [t.file]))].map(async f => { const url = 'game/' + f; got[f] = { url, img: await F.load(url) }; }));
     F.game = got;
   };
+  // The sheets of other mods, which come from the artist's own game and stay in this browser.
+  F.mods = {};
+  F.loadMod = async id => {
+    for (const k of Object.keys(F.mods)) if (F.mods[k].mod === id) { URL.revokeObjectURL(F.mods[k].url); delete F.mods[k]; }
+    const o = PM.MODS[id]; if (!o) return;
+    for (const [k, v] of Object.entries(o.colours)) if (!(k in PT.COL)) PT.COL[k] = '#' + v; // Text colours the mod added.
+    const types = PM.TYPES.filter(t => t.mod === id);
+    await Promise.all(o.types.map(async (t, i) => {
+      if (!t.sheet) return; const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(t.sheet), c => c.charCodeAt(0))], { type: 'image/png' }));
+      try { const img = await F.load(url); if (img.naturalWidth === types[i].cols * t.w * 2 && img.naturalHeight === types[i].rows * t.h * 2) F.mods[types[i].file] = { url, img, mod: id }; } catch { /* a broken picture: show the cards without it */ }
+    }));
+  };
   // The game's sheet for a type. Playing cards have a second one in high contrast colours.
-  F.sheetOf = (type, hc) => { const t = PM.TYPE[type]; return F.game ? F.game[hc && t.file2 || t.file] : null; };
-  F.original = (type, x, y, hc) => { const t = PM.TYPE[type], s = F.sheetOf(type, hc); return s ? F.crop(s.img, x * t.w * 2, y * t.h * 2, t.w * 2, t.h * 2) : null; };
+  F.sheetOf = (type, hc) => { const t = PM.TYPE[type]; return t.mod ? F.mods[t.file] || null : F.game ? F.game[hc && t.file2 || t.file] : null; };
+  F.original = (type, x, y, hc) => { const t = PM.TYPE[type], s = F.sheetOf(type, hc); return s && x !== null ? F.crop(s.img, x * t.w * 2, y * t.h * 2, t.w * 2, t.h * 2) : null; };
 })();

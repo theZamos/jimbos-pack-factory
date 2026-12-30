@@ -45,7 +45,7 @@
   const lines = s => String(s || '').replace(/\r/g, '').replace(/\s+$/, '').split('\n');
   const render = (text, o = {}) => lines(text).map(l => `<span class="rl">${line(l, o)}</span>`).join('');
   // Titles hop letter by letter and get smaller as they get longer.
-  const title = (s, fixed) => { s = s || ' '; const n = s.length, scale = fixed || .55 - .004 * n, gap = fixed ? 0 : 2.7 * Math.max(0, .32 * (17 - n)) / (200 * scale); return `<span class="ttl" style="font-size:calc(var(--U)*${scale.toFixed(3)});letter-spacing:${gap.toFixed(3)}em">${moving(s, 'bump', scale)}</span>`; };
+  const title = (s, fixed) => { s = s || ' '; const n = new TextEncoder().encode(s).length, scale = fixed || .55 - .004 * n, gap = fixed ? 0 : 2.7 * Math.max(0, .32 * (17 - n)) / (200 * scale); return `<span class="ttl" style="font-size:calc(var(--U)*${scale.toFixed(3)});letter-spacing:${gap.toFixed(3)}em">${moving(s, 'bump', scale)}</span>`; };
 
   // ---- Editing: change the codes on part of the text ------------------
   function chars(text) {
