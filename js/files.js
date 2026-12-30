@@ -95,7 +95,7 @@
   F.sized = async (img, w, h, scale) => { const i = await F.load((scale === 2 ? img.b : img.a) || img.a || img.b), W = w * (img.f || 1) * scale; return F.crop(i, 0, 0, i.naturalWidth, i.naturalHeight, W, h * scale); };
   // A set drawn in the game's own layout, with the original art wherever nothing was changed.
   F.fullSheet = async (set, scale) => {
-    const t = PM.TYPE[set.type], g = F.game && F.sheetOf(set.type, set.hc).img, w = t.w * scale, h = t.h * scale, [c, x] = canvas(w * t.cols, h * t.rows), done = {};
+    const t = PM.TYPE[set.type], o = F.sheetOf(set.type, set.hc), g = o && o.img, w = t.w * scale, h = t.h * scale, [c, x] = canvas(w * t.cols, h * t.rows), done = {};
     if (g) x.drawImage(g, 0, 0, g.naturalWidth, g.naturalHeight, 0, 0, c.width, c.height);
     for (const k of PM.artKeys(set)) {
       const i = PM.cardInfo(set.type, k), a = set.cards[k], at = i.x + ',' + i.y; if (done[at]) continue; done[at] = 1; // Wee Joker shares Joker's spot
@@ -131,7 +131,8 @@
     if (project) out.push({ name: dir + 'pack-maker.project', data: F.project(b.items.map(x => x.pack), b.mod) });
     return out;
   };
-  F.project = (packs, mod) => JSON.stringify({ v: 2, mod: mod || null, packs });
+  // Packs with cards from other mods also carry what those cards are called, but none of their original art.
+  F.project = (packs, mod) => { const cards = PM.cardFiles(packs); return JSON.stringify({ v: 2, mod: mod || null, packs, ...(cards.length && { cards }) }); };
 
   // ---- Saved in this browser -------------------------------------------
   let dbp;
@@ -145,10 +146,22 @@
   F.game = null;     // {file: {url, img}}
   F.loadGame = async () => {
     const got = {};
-    await Promise.all([...new Set(PM.TYPES.flatMap(t => t.file2 ? [t.file, t.file2] : [t.file]))].map(async f => { const url = 'game/' + f; got[f] = { url, img: await F.load(url) }; }));
+    await Promise.all([...new Set(PM.TYPES.filter(t => !t.mod).flatMap(t => t.file2 ? [t.file, t.file2] : [t.file]))].map(async f => { const url = 'game/' + f; got[f] = { url, img: await F.load(url) }; }));
     F.game = got;
   };
+  // The sheets of other mods, which come from the artist's own game and stay in this browser.
+  F.mods = {};
+  F.loadMod = async id => {
+    for (const k of Object.keys(F.mods)) if (F.mods[k].mod === id) { URL.revokeObjectURL(F.mods[k].url); delete F.mods[k]; }
+    const o = PM.MODS[id]; if (!o) return;
+    for (const [k, v] of Object.entries(o.colours)) if (!(k in PT.COL)) PT.COL[k] = '#' + v; // Text colours the mod added.
+    const types = PM.TYPES.filter(t => t.mod === id);
+    await Promise.all(o.types.map(async (t, i) => {
+      if (!t.sheet) return; const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(t.sheet), c => c.charCodeAt(0))], { type: 'image/png' }));
+      try { const img = await F.load(url); if (img.naturalWidth === types[i].cols * t.w * 2 && img.naturalHeight === types[i].rows * t.h * 2) F.mods[types[i].file] = { url, img, mod: id }; } catch { /* a broken picture: show the cards without it */ }
+    }));
+  };
   // The game's sheet for a type. Playing cards have a second one in high contrast colours.
-  F.sheetOf = (type, hc) => { const t = PM.TYPE[type]; return F.game ? F.game[hc && t.file2 || t.file] : null; };
-  F.original = (type, x, y, hc) => { const t = PM.TYPE[type], s = F.sheetOf(type, hc); return s ? F.crop(s.img, x * t.w * 2, y * t.h * 2, t.w * 2, t.h * 2) : null; };
+  F.sheetOf = (type, hc) => { const t = PM.TYPE[type]; return t.mod ? F.mods[t.file] || null : F.game ? F.game[hc && t.file2 || t.file] : null; };
+  F.original = (type, x, y, hc) => { const t = PM.TYPE[type], s = F.sheetOf(type, hc); return s && x !== null ? F.crop(s.img, x * t.w * 2, y * t.h * 2, t.w * 2, t.h * 2) : null; };
 })();

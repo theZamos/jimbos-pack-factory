@@ -3,7 +3,8 @@
   const $ = s => document.querySelector(s), esc = PT.esc;
   const TABS = [['cards', 'Textures'], ['variants', 'Variants'], ['info', 'Pack info'], ['mod', 'Make a mod']];
   // Playing cards come first in lists. The order in PM.TYPES also decides how files are recognised, so it stays as it is.
-  const TYPE_LIST = [PM.TYPE.Skin, ...PM.TYPES.filter(t => t.id !== 'Skin')];
+  // Cards from other mods come last.
+  const typeList = () => [PM.TYPE.Skin, ...PM.TYPES.filter(t => t.id !== 'Skin')];
   // D is everything saved in this browser. P is the pack being edited and M the mod on the last tab.
   let D = { packs: [PM.newPack()], mods: [], pack: '', mod: '' }, P, M, undo = [], redo = [];
   const bind = () => { if (!D.packs.length) D.packs.push(PM.newPack()); P = D.packs.find(p => p.id === D.pack) || D.packs[0]; D.pack = P.id; M = D.mods.find(m => m.id === D.mod) || D.mods.find(m => m.packs.some(x => x.id === P.id)) || null; D.mod = M ? M.id : ''; };
@@ -16,7 +17,7 @@
   const save = all => {
     (all ? D.packs : [P]).forEach(p => dirty.add(p.id)); clearTimeout(saveT);
     saveT = setTimeout(async () => {
-      const ids = D.packs.map(p => p.id), put = [['state', { v: 2, ids, mods: D.mods, pack: D.pack, mod: D.mod }], ...D.packs.filter(p => dirty.has(p.id)).map(p => ['pack:' + p.id, p])], del = stored.filter(x => !ids.includes(x)).map(x => 'pack:' + x);
+      const ids = D.packs.map(p => p.id), put = [['state', { v: 2, ids, mods: D.mods, pack: D.pack, mod: D.mod, cards: Object.keys(PM.MODS) }], ...D.packs.filter(p => dirty.has(p.id)).map(p => ['pack:' + p.id, p])], del = stored.filter(x => !ids.includes(x)).map(x => 'pack:' + x);
       dirty.clear(); try { await PF.saveAll(put, del); stored = ids; } catch { toast('This browser won\'t autosave. Use "Save file" under My packs to keep your work.', true); }
     }, 400);
   };
@@ -33,7 +34,7 @@
   const more = (id, label, body, open) => `<details data-open="${id}" ${S.open[id] ?? open ? 'open' : ''}><summary>${label}</summary><div class="stack">${body}</div></details>`;
   const sizes = t => `${t.w} × ${t.h} or ${t.w * 2} × ${t.h * 2} pixels`;
   // What one thing of each type is called.
-  const NOUN = { Joker: 'Joker', Voucher: 'voucher', Booster: 'booster pack', Back: 'deck', Seal: 'seal', Skin: 'playing card', Tag: 'tag', Blind: 'blind', Stake: 'stake', Sticker: 'sticker', Logo: 'logo' }, noun = t => NOUN[t] || 'card', cap = x => x[0].toUpperCase() + x.slice(1);
+  const NOUN = { Joker: 'Joker', Voucher: 'voucher', Booster: 'booster pack', Back: 'deck', Seal: 'seal', Skin: 'playing card', Tag: 'tag', Blind: 'blind', Stake: 'stake', Sticker: 'sticker', Logo: 'logo' }, noun = t => NOUN[PM.like(t)] || 'card', cap = x => x[0].toUpperCase() + x.slice(1);
   const sizeNote = k => { const z = PM.SHOWN[k]; return !z ? '' : z.size ? ' The game shows this card smaller than the others.' : ` The game only shows the top ${Math.round(z.top)} pixels (${Math.round(z.top * 2)} at 2x).`; };
   const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
@@ -47,10 +48,10 @@
   };
   const packTip = () => {
     const m = modOf(P) || PM.newMod();
-    const n = {}; for (const s of PM.usable(P)) n[s.type] = (n[s.type] || 0) + PM.artKeys(s).length;
+    const n = {}; const kind = {}; for (const s of PM.usable(P)) { const t = PM.setOf(s.type); kind[t] = kind[t] || PM.TYPE[s.type]; n[t] = (n[t] || 0) + PM.artKeys(s).length; }
     const col = { Joker: '#708b91', Tarot: '#a782d1', Planet: '#13afce', Spectral: '#4584fa', Voucher: '#fd682b', Enhanced: '#8389dd' };
     return `<div class="gt pack"><div class="gt-in">${PT.title(P.name || 'My Texture Pack', .5)}<div class="gt-d"><div>${PT.render(P.packText || 'A custom texture pack')}</div></div>
-      <div class="gt-d chg"><div>${Object.entries(n).map(([t, c]) => `<div>Changes ${c} <span style="color:${col[t] || '#ff9a00'}">${PM.TYPE[t].label}</span></div>`).join('') || 'No cards yet'}</div></div><div>${badge(m.badgeLabel || (modOf(P) ? PM.modName(bundle(m)) : P.name || 'My Texture Pack'), m.badgeColour, m.badgeText)}</div></div></div>`;
+      <div class="gt-d chg"><div>${Object.entries(n).map(([t, c]) => `<div>Changes ${c} <span style="color:${col[t] || (kind[t].colour ? '#' + kind[t].colour : '#ff9a00')}">${(PM.TYPE[t] || kind[t]).label}</span></div>`).join('') || 'No cards yet'}</div></div><div>${badge(m.badgeLabel || (modOf(P) ? PM.modName(bundle(m)) : P.name || 'My Texture Pack'), m.badgeColour, m.badgeText)}</div></div></div>`;
   };
 
   const modIcon = () => M.modicon ? `<span class="pic" style="--w:34;--h:34">${imgTag(M.modicon)}</span>` : PF.game ? `<span class="pic" style="--w:34;--h:34">${orig('Tag', 0, 0)}</span>` : '<span class="pic none" style="--w:34;--h:34"></span>';
@@ -77,19 +78,19 @@
   const imgTag = (img, cls = '') => !img ? '' : img.f > 1 ? `<span class="strip"><img src="${PF.src(img)}" alt="" style="${frames(img.f)}"></span>` : `<img class="${cls}" src="${PF.src(img)}" alt="" loading="lazy">`;
   const hover = (img, k = 'hov', move = '') => img ? imgTag(img, k + ' sh m-' + move) + imgTag(img, k + ' m-' + move) : '';
   const orig = (type, x, y, cls = '', hc = false) => {
-    const t = PM.TYPE[type], s = PF.sheetOf(type, hc); if (!s) return '';
+    const t = PM.TYPE[type], s = PF.sheetOf(type, hc); if (!s || x === null) return '';
     return `<span class="o ${cls} ${type === 'Blind' ? 'ani' : ''}" style="background-image:url(${s.url});--sw:${s.img.naturalWidth};--sh:${s.img.naturalHeight};--sx:${x * t.w * 2};--sy:${y * t.h * 2}${type === 'Blind' ? `;--fw:${t.w * 2};${frames(t.cols)}` : ''}"></span>`;
   };
   // What the game lets you pick up: every kind of card, and the blind you're playing. Tags, stakes and the logo stay put.
   const FIXED = ['Tag', 'Stake', 'Logo'];
   const pic = (type, key, c, cls = '', hc = false) => {
-    const t = PM.TYPE[type], has = PM.hasArt(type, c, key), i = PM.cardInfo(type, key), z = PM.SHOWN[key] || {};
-    cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '') + (FIXED.includes(type) || !has && !PF.game ? '' : ' drag');
-    if (i.hidden) return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}">${has && c.art ? imgTag(c.art) : orig(type, i.x, i.y)}${has && c.soul ? hover(c.soul) : i.soul && !(has && c.nomark) ? orig('Enhanced', i.soul.x, i.soul.y, 'hov sh') + orig('Enhanced', i.soul.x, i.soul.y, 'hov') : ''}</span>`;
+    const t = PM.TYPE[type], has = PM.hasArt(type, c, key), i = PM.cardInfo(type, key), z = PM.SHOWN[key] || {}, own = !!PF.sheetOf(type, hc) && i.x !== null;
+    cls += (z.size ? ' wee' : '') + (z.top ? ' cut' : '') + (FIXED.includes(type) || !has && !own ? '' : ' drag');
+    if (i.hidden) return `<span class="pic ${cls} ${has || own ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}">${has && c.art ? imgTag(c.art) : orig(type, i.x, i.y)}${has && c.soul ? hover(c.soul) : i.soul && !(has && c.nomark) ? orig('Enhanced', i.soul.x, i.soul.y, 'hov sh') + orig('Enhanced', i.soul.x, i.soul.y, 'hov') : ''}</span>`;
     // The game puts a card in front of the logo, 1.32 card sizes on a logo 14.3 units wide.
-    if (type === 'Logo') return `<span class="pic logo ${cls} ${has || PF.game ? '' : 'none'}" style="--w:${t.w};--h:${t.h}">${has ? imgTag(c.art) : orig(type, i.x, i.y)}<span class="ace drag">${orig('Enhanced', 1, 0)}${orig('Skin', 12, 3)}</span></span>`;
+    if (type === 'Logo') return `<span class="pic logo ${cls} ${has || own ? '' : 'none'}" style="--w:${t.w};--h:${t.h}">${has ? imgTag(c.art) : orig(type, i.x, i.y)}<span class="ace drag">${orig('Enhanced', 1, 0)}${orig('Skin', 12, 3)}</span></span>`;
     const gem = key !== 'c_soul' ? '' : c && c.soul ? hover(c.soul, 'gem') : orig('Seal', 0, 1, 'gem sh') + orig('Seal', 0, 1, 'gem');
-    return `<span class="pic ${cls} ${has || PF.game ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}${z.top ? `;--cut:${((1 - z.top / 95) * 100).toFixed(2)}%` : ''}">${type === 'Skin' ? orig('Enhanced', 1, 0) || '<span class="o face"></span>' : ''}${has ? imgTag(c.art) + (key === 'c_soul' ? '' : hover(c.soul, 'hov', c.move)) : orig(type, i.x, i.y, '', hc) + (i.soul ? orig(type, i.soul.x, i.soul.y, 'hov sh') + orig(type, i.soul.x, i.soul.y, 'hov') : '')}${gem}</span>`;
+    return `<span class="pic ${cls} ${has || own ? '' : 'none'} ${has ? '' : 'old'}" style="--w:${t.w};--h:${t.h}${z.top ? `;--cut:${((1 - z.top / (z.of || 95)) * 100).toFixed(2)}%` : ''}">${type === 'Skin' ? orig('Enhanced', 1, 0) || '<span class="o face"></span>' : ''}${has ? imgTag(c.art) + (key === 'c_soul' ? '' : hover(c.soul, 'hov', c.move)) : orig(type, i.x, i.y, '', hc) + (i.soul ? orig(type, i.soul.x, i.soul.y, 'hov sh') + orig(type, i.soul.x, i.soul.y, 'hov') : '')}${gem}</span>`;
   };
   const iconPic = (s, cls = '') => {
     if (!s) return `<span class="pic none ${cls}" style="--w:71;--h:95"></span>`;
@@ -139,7 +140,7 @@
   // Another colour version of a card skin.
   const version = s => { const first = s.of ? byId(s.of) : s, all = P.sets.filter(x => x === first || x.of === first.id), n = PM.newSet('Skin', first.name); n.of = first.id; n.hc = !all.some(x => x.hc); if (!n.hc) n.look = `Colours ${all.length + 1}`; P.sets.splice(P.sets.indexOf(all[all.length - 1]) + 1, 0, n); return n; };
   const variant = (s, copy) => {
-    const n = PM.newSet(s.type, ''), base = PM.TYPE[s.type].label; let i = 2; while (P.sets.some(x => x.name === `${base} ${i}`)) i++;
+    const n = PM.newSet(s.type, ''), base = PM.nameOf(s.type); let i = 2; while (P.sets.some(x => x.name === `${base} ${i}`)) i++;
     n.name = `${base} ${i}`; n.on = false; if (copy) { n.cards = clone(s.cards); n.iconKey = s.iconKey; }
     if (PM.isSkin(s)) { n.on = true; if (copy) Object.assign(n, { hc: s.hc, look: s.look, colours: clone(s.colours || {}) }); P.sets.push(n); return n; }
     s.group = s.type; n.group = s.type; P.sets.splice(P.sets.indexOf(s) + 1, 0, n); return n;
@@ -151,6 +152,8 @@
 
   const strip = () => `<div class="row between nowbar"><p>Editing <b data-live="packname">${live.packname()}</b></p>${btn('library', 'My packs', 'small blue')}</div>`;
   const sheetHelp = t => { const w = t.w * t.cols, h = t.h * t.rows, n = noun(t.id); return `Whole sheet: ${w} × ${h} or ${w * 2} × ${h * 2} pixels.<br>${t.id === 'Blind' ? 'One frame of a blind' : 'One ' + n}: ${sizes(t)}.${t.id === 'Blind' ? ' For animation, put the frames side by side.' : ''}`; };
+
+  const modNote = t => { const o = PM.MODS[t.mod].others; return `<p class="hint">Players need ${t.modName} to see these. ${PF.sheetOf(t.id) ? '' : `To see the original art, export the cards again and add them under "Other mods". `}${o.length ? `Also in ${t.modName}, but not editable here yet: ${o.map(x => `${x.n} ${x.label}`).join(', ')}.` : ''}</p>`; };
 
   const skinHead = (s, l, mains, looks) => `<p class="hint">Players choose skins in the game under Options, then Customize Deck. Change any number of cards. The rest keep their original art.</p>
     ${l.length > 1 ? `<div class="sets" role="group" aria-label="Skins">${mains.map(x => btn('set', `<span data-setlabel="${x.id}">${esc(x.name)}</span>`, 'small', x.id, looks.includes(x) ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add skin', 'small green', s.id)}</div>
@@ -167,12 +170,13 @@
       const s = cur(), t = PM.TYPE[S.type], l = setsOf(S.type), count = type => setsOf(type).reduce((n, x) => n + PM.artKeys(x).length, 0);
       const skin = S.type === 'Skin', logo = S.type === 'Logo', mains = l.filter(x => !x.of), looks = s && skin ? l.filter(x => (x.of || x.id) === (s.of || s.id)) : [], filled = s && PM.artKeys(s).length;
       const some = s && Object.values(s.cards).some(c => c.art || c.soul || c.sticker);
-      return `<div class="cards"><div class="types" role="group" aria-label="Card types">${TYPE_LIST.map(x => btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}</div>
-      <div class="stack"><div class="row between"><h2>${t.label}</h2>${s && l.length === 1 && filled ? skin ? `<div class="row">${btn('variant', 'Add skin', 'small blue', s.id)}${btn('version', 'Add high contrast', 'small blue', s.id)}</div>` : btn('variant', 'Add variant', 'small blue', s.id) : ''}</div>
+      return `<div class="cards"><div class="types" role="group" aria-label="Card types">${typeList().map((x, n, all) => (x.mod && x.mod !== all[n - 1].mod ? `<h3>${x.modName}</h3>` : '') + btn('type', `<span>${x.label}</span>${count(x.id) ? `<small>${count(x.id)}</small>` : ''}`, count(x.id) ? 'has' : '', x.id, x.id === S.type ? 'aria-current="true"' : '')).join('')}${btn('mods', PM.TYPES.some(x => x.mod) ? 'Other mods' : 'Add cards from a mod', 'addmod blue')}</div>
+      <div class="stack"><div class="row between"><h2>${PM.nameOf(t.id)}</h2>${s && l.length === 1 && filled ? skin ? `<div class="row">${btn('variant', 'Add skin', 'small blue', s.id)}${btn('version', 'Add high contrast', 'small blue', s.id)}</div>` : btn('variant', 'Add variant', 'small blue', s.id) : ''}</div>
+      ${t.mod ? modNote(t) : ''}
       ${skin ? skinHead(s, l, mains, looks) : ''}
       ${l.length > 1 && !skin ? `<div class="sets" role="group" aria-label="Variants">${l.map(x => btn('set', `${esc(x.name)} <small>${PM.artKeys(x).length}</small>`, 'small', x.id, x === s ? 'aria-current="true"' : '')).join('')}${btn('variant', '+ Add variant', 'small green', s.id)}</div>` : ''}
       <div class="box well dropz" data-drop=""><div><h3>Drop art here</h3>${logo ? `<p class="hint">${sizes(t)}.</p><p class="hint">This replaces the logo on the main menu while your pack is on. The game puts a card in front of the middle, as shown below.</p>` : `<p class="hint">${sheetHelp(t)}</p><p class="hint">Your own sheet layout works too, even with a mix of things on it. You can also drop art onto any ${noun(S.type)} below.</p>`}</div>
-        <div class="row">${btn('pick', 'Choose files', 'green')}${PF.game ? saver('template', logo ? 'Save original' : 'Save original sheet') : ''}${s && PM.artKeys(s).length ? saver('ownsheet', logo ? 'Save yours' : 'Save your sheet') : ''}</div></div>
+        <div class="row">${btn('pick', 'Choose files', 'green')}${PF.sheetOf(S.type) ? saver('template', logo ? 'Save original' : 'Save original sheet') : ''}${s && PM.artKeys(s).length ? saver('ownsheet', logo ? 'Save yours' : 'Save your sheet') : ''}</div></div>
       ${logo ? '' : S.pick ? `<div class="box midbox row between pickbar"><p>${S.pick.size ? plural(S.pick.size, noun(S.type)) + ' selected' : `Click the ${noun(S.type)}s you want to clear.`}</p><div class="row">${btn('pickall', 'Select all', 'small blue')}${btn('pickclear', 'Remove art', 'small', '', S.pick.size ? '' : 'disabled')}${btn('pickmode', 'Cancel', 'small grey')}</div></div>`
         : `<div class="row between"><label class="sr" for="find">Find a ${noun(S.type)}</label><input type="text" id="find" data-find placeholder="Find a ${noun(S.type)}" value="${esc(S.find)}" style="width:min(260px,100%)">
         <div class="row">${[['all', 'All'], ['done', 'Changed'], ['todo', 'Unchanged']].map(([k, x]) => btn('show', x, 'small ' + (S.show === k ? 'blue' : 'grey'), k, `aria-pressed="${S.show === k}"`)).join('')}${some ? btn('pickmode', 'Select several', 'small grey') : ''}</div></div>`}
@@ -188,7 +192,7 @@
           <div class="row"><span class="hint">${has ? plural(has, noun(s.type)) : 'No art yet, so it will be left out'}</span>${btn('goset', 'Edit art', 'small blue', s.id)}${btn('copy', 'Duplicate', 'small grey', s.id)}${many ? btn('delset', 'Delete', 'small', s.id) : ''}</div></div></div>`; };
       const dyn = P.dynamicIcon, choices = icon && icon.group ? PM.usable(P).filter(s => s.group === icon.group).length : 0;
       return `<div class="stack"><div><h2>Variants</h2><p class="hint">Offer more than one version of the same cards. Players switch them on and off in Malverk's settings, or in the mod's own Config tab if they don't have Malverk.</p></div>
-        ${types.map(t => { const l = setsOf(t.id), many = l.length > 1; return `<div class="box choice"><div class="row between"><h3>${t.label}</h3>${btn('variant', 'Add variant', 'small blue', l[l.length - 1].id)}</div>${l.map(s => row(s, many)).join('')}</div>`; }).join('')}
+        ${types.map(t => { const l = setsOf(t.id), many = l.length > 1; return `<div class="box choice"><div class="row between"><h3>${PM.nameOf(t.id)}</h3>${btn('variant', 'Add variant', 'small blue', l[l.length - 1].id)}</div>${l.map(s => row(s, many)).join('')}</div>`; }).join('')}
         ${skins.length ? `<div class="box choice"><h3>Playing Cards</h3><p class="hint">Every skin and colour version is always available under Customize Deck, so there's nothing to turn on.</p><div class="row">${skins.flat().map(s => btn('goset', `${esc(s.name)}: ${esc(PM.lookOf(s))}`, 'small blue', s.id)).join('')}</div></div>` : ''}
         ${choices > 1 ? `<div class="box well stack">${toggle('dynamic', '', dyn, 'Change the pack icon to match the variant the player picks')}${dyn ? '<p class="hint">If a player turns on two variants at once, Malverk shows the first one\'s icon but the last one\'s cards.</p>' : ''}</div>` : ''}</div>`;
     },
@@ -246,10 +250,10 @@
   const head = (t, done = 'Done') => `<div class="row between"><h2 id="dlg-title">${t}</h2>${btn('close', done, 'orange')}</div>`;
   const dialogs = {
     card: () => {
-      const d = S.dialog, c = dcard(), i = PM.cardInfo(d.type, d.key), t = PM.TYPE[d.type], ren = PM.CAN_RENAME.includes(d.type) && d.key !== 'c_base' && !i.hidden, o = PM.original(d.type, d.key), bad = PM.CAN_BADGE.includes(d.type) && !i.hidden;
-      const hasOrig = f => PF.game && (f === 'art' || f === 'soul' && i.soul), layer = PM.canSoul(d.type, d.key) && (i.soul || c.soul || d.key === 'c_soul' || d.layer === d.key);
+      const d = S.dialog, c = dcard(), i = PM.cardInfo(d.type, d.key), t = PM.TYPE[d.type], ren = PM.CAN_RENAME.includes(d.type) && d.key !== 'c_base' && !i.hidden && !i.fixed, o = PM.original(d.type, d.key), bad = PM.CAN_BADGE.includes(d.type) && !i.hidden && !i.fixed;
+      const hasOrig = f => PF.sheetOf(d.type) && i.x !== null && (f === 'art' || f === 'soul' && i.soul), layer = PM.canSoul(d.type, d.key) && (i.soul || c.soul || d.key === 'c_soul' || d.layer === d.key);
       const art = (f, label, hint) => `<div class="box well stack" data-drop="${d.key}" data-field="${f}"><div class="row between"><h3>${label}</h3><div class="row">${btn('art', c[f] ? 'Replace' : 'Choose image', 'small green', f)}${c[f] ? btn('artx', 'Remove', 'small', f) : ''}</div></div>
-        ${c[f] ? `<div class="row"><span class="hint">${c[f].a && c[f].b ? 'Has its own 1x and 2x art.' : c[f].a ? 'Has 1x art. The 2x version is made from it.' : 'Has 2x art. The 1x version is made from it.'}${c[f].f > 1 ? ` ${c[f].f} frames.` : ''}</span>${c[f].a && c[f].b ? '' : btn('size', `Add your own ${c[f].a ? '2x' : '1x'}`, 'small grey', f)}</div>` : `<p class="hint">${hint}</p>`}${f === 'art' && c.soul && !c.art && PM.CAN_SOUL.includes(d.type) ? `<div class="row"><span class="hint">No art, so only the hovering layer will show.</span>${PF.game ? btn('origart', 'Put the original art under it', 'small grey') : ''}</div>` : ''}${c[f] || hasOrig(f) ? `<div class="row savers">${c[f] ? saver('saveart', 'Save yours', f) : ''}${hasOrig(f) ? saver('saveorig', 'Save original', f) : ''}</div>` : ''}${f === 'soul' && c.soul && d.key !== 'c_soul' && !i.hidden ? `<label class="row" for="d-move"><span>Movement</span><select id="d-move" data-card="move" style="width:auto;flex:1">${PM.MOVES.map(([k, l]) => `<option value="${k}" ${k === (c.move || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
+        ${c[f] ? `<div class="row"><span class="hint">${c[f].a && c[f].b ? 'Has its own 1x and 2x art.' : c[f].a ? 'Has 1x art. The 2x version is made from it.' : 'Has 2x art. The 1x version is made from it.'}${c[f].f > 1 ? ` ${c[f].f} frames.` : ''}</span>${c[f].a && c[f].b ? '' : btn('size', `Add your own ${c[f].a ? '2x' : '1x'}`, 'small grey', f)}</div>` : `<p class="hint">${hint}</p>`}${f === 'art' && c.soul && !c.art && PM.CAN_SOUL.includes(d.type) ? `<div class="row"><span class="hint">No art, so only the hovering layer will show.</span>${hasOrig('art') ? btn('origart', 'Put the original art under it', 'small grey') : ''}</div>` : ''}${c[f] || hasOrig(f) ? `<div class="row savers">${c[f] ? saver('saveart', 'Save yours', f) : ''}${hasOrig(f) ? saver('saveorig', 'Save original', f) : ''}</div>` : ''}${f === 'soul' && c.soul && d.key !== 'c_soul' && !i.hidden ? `<label class="row" for="d-move"><span>Movement</span><select id="d-move" data-card="move" style="width:auto;flex:1">${PM.MOVES.map(([k, l]) => `<option value="${k}" ${k === (c.move || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
       const n = t.cards.findIndex(x => x[0] === d.key), raw = (c.text || '').trim() ? c.text : o ? o.text : '';
       const words = ren ? field('d-text', 'data-card="text"', 'Description', raw, PT.render(raw, o || {}), codeHint(d.type, d.key)) + ((c.text || '').trim() ? `<div>${btn('textx', 'Use the original description', 'small grey')}</div>` : '') : '';
       const badges = bad ? `<div class="row top"><label class="f" for="d-badge" style="flex:1"><span>Badge</span><input type="text" id="d-badge" data-card="badge" value="${esc(c.badge)}" placeholder="${esc(o.badge)}" autocomplete="off"></label><label class="f" for="d-badgec"><span>Colour</span><input type="color" id="d-badgec" data-cardhex="badgeColour" value="#${PM.hex(c.badgeColour || o.badgeColour, '5f7377')}"></label></div>` : '';
@@ -260,6 +264,7 @@
         ${d.type === 'Stake' ? art('sticker', 'Joker sticker', 'Shown on Jokers that won at this stake. 71 × 95 or 142 × 190 pixels.') : ''}
         ${d.type === 'Blind' && !i.hidden ? c.art ? `<div class="row"><label class="row" for="d-colour">Blind colour <input type="color" id="d-colour" data-cardhex="colour" value="#${PM.hex(c.colour || o.colour, '374244')}"></label>${c.colour ? btn('colourx', 'Use original colour', 'small grey') : ''}<span class="hint">Colours the blind's box and the background while you play it.</span></div>` : '<p class="hint">Add art to choose a blind colour too.</p>' : ''}
         ${ren ? `<label class="f" for="d-name"><span>Name</span><input type="text" id="d-name" data-card="name" value="${esc(c.name)}" placeholder="${esc((o && o.name) || i.name)}" autocomplete="off"></label>` : ''}
+        ${i.fixed ? '<p class="hint">This card swaps its name and description while you play, so only its art can be changed here.</p>' : ''}
         ${words ? more('words', bad ? 'Change the description or badge' : 'Change the description', words + badges, !!((c.text || '').trim() || (c.badge || '').trim() || c.badgeColour)) : ''}
         <p class="hint" data-live="textnote">${live.textnote()}</p>
         <div class="row between"><div class="row">${t.cards.length > 1 ? btn('step', 'Previous', 'small blue', -1, n ? '' : 'disabled') + btn('step', 'Next', 'small blue', 1, n < t.cards.length - 1 ? '' : 'disabled') : ''}</div><div class="row">${dset() && dset().cards[d.key] ? btn('clearcard', `Reset ${d.type === 'Logo' ? 'logo' : 'card'}`, 'small') : ''}</div></div>
@@ -267,9 +272,9 @@
     },
     sheet: () => {
       const d = S.dialog;
-      return `<div class="stack">${head('Add a sheet', 'Cancel')}<div class="two"><img class="sheetpic" src="${d.url}" alt="The sheet you added"><div class="stack"><p>This matches Balatro's own layout at ${d.imgs.length > 1 ? '1x and 2x' : d.imgs[0].scale + 'x'}. What should it change?</p>
+      return `<div class="stack">${head('Add a sheet', 'Cancel')}<div class="two"><img class="sheetpic" src="${d.url}" alt="The sheet you added"><div class="stack"><p>This matches ${d.parts[0].type && PM.TYPE[d.parts[0].type].mod ? PM.TYPE[d.parts[0].type].modName : 'Balatro'}'s own layout at ${d.imgs.length > 1 ? '1x and 2x' : d.imgs[0].scale + 'x'}. What should it change?</p>
         <div>${d.parts.map((x, i) => toggle('part', i, x.on, esc(x.label))).join('')}</div>
-        ${PF.game ? toggle('skip', '', d.skip, 'Skip cards that match the original') : '<p class="hint">Empty spaces are skipped.</p>'}
+        ${d.parts.some(x => x.type && PF.sheetOf(x.type)) ? toggle('skip', '', d.skip, 'Skip cards that match the original') : '<p class="hint">Empty spaces are skipped.</p>'}
         ${d.parts.some(x => { const s = x.type && (setsOf(x.type).find(y => y.id === S.set) || setsOf(x.type)[0]); return s && PM.artKeys(s).length; }) ? `<h3>You already have art for these</h3><div role="radiogroup">${[['replace', 'Replace it'], ['other', `Keep it, and use this as the ${d.imgs[0].scale}x version`], ['new', d.file === '8BitDeck.png' ? 'Add this as a new skin' : 'Add this as a new variant']].map(([k, l]) => toggle('mode', k, d.mode === k, l, 'radio')).join('')}</div>` : ''}
         ${btn('sheetgo', 'Add cards', 'green', '', d.parts.some(x => x.on) ? '' : 'disabled')}<p class="hint">Not laid out like the original?</p><div>${btn('ownlayout', 'Choose what each picture is', 'small blue')}</div></div></div></div>`;
     },
@@ -279,7 +284,7 @@
       const second = (p, i) => p.type === '+soul' ? hoverable(d, i).map(q => { const v = q.type + ':' + q.key; return opt(v, 'Over ' + PM.cardInfo(q.type, q.key).name, v === p.key); }).join('') || opt('', 'Needs a card on this sheet', true) : PM.TYPE[p.type === '+sticker' ? 'Stake' : p.type].cards.map(([k, l]) => opt(k, l, k === p.key)).join('');
       return `<div class="stack">${head('What is each picture?', 'Cancel')}<p>Pick a type for each picture, then the exact one. The pictures after it follow on, until you change them. Click an empty spot on the sheet to add a picture that was missed, or drag a frame to move it.${d.cells.some(p => p.type === '+soul') ? ' A hovering layer sits on its card exactly as it sits in its frame.' : ''}</p>
         <div class="cutter"><div class="stack sheetside"><canvas id="cut" tabindex="0" role="img" aria-label="Your sheet with a frame around each picture. Use the arrow keys to move the chosen frame."></canvas><div class="row">${btn('addpiece', 'Add a picture', 'small blue')}${btn('flip', `Read it as ${3 - d.scale}x instead`, 'small grey')}</div></div>
-        <div class="pieces">${d.cells.map((p, i) => `<div class="piece ${i === d.at ? 'at' : ''}" data-piece="${i}"><canvas data-cell="${i}"></canvas><div class="stack"><span>Picture ${i + 1}</span><label class="sr" for="pt-${i}">Type of picture ${i + 1}</label><select id="pt-${i}" data-ptype="${i}">${opt('', 'Skip', !p.type)}${opt('+soul', 'Hovering layer', p.type === '+soul')}${TYPE_LIST.map(t => opt(t.id, t.label, t.id === p.type)).join('')}${opt('+sticker', 'Stake stickers for Jokers', p.type === '+sticker')}</select>
+        <div class="pieces">${d.cells.map((p, i) => `<div class="piece ${i === d.at ? 'at' : ''}" data-piece="${i}"><canvas data-cell="${i}"></canvas><div class="stack"><span>Picture ${i + 1}</span><label class="sr" for="pt-${i}">Type of picture ${i + 1}</label><select id="pt-${i}" data-ptype="${i}">${opt('', 'Skip', !p.type)}${opt('+soul', 'Hovering layer', p.type === '+soul')}${typeList().map(t => opt(t.id, PM.nameOf(t.id), t.id === p.type)).join('')}${opt('+sticker', 'Stake stickers for Jokers', p.type === '+sticker')}</select>
           ${p.type ? `<label class="sr" for="pk-${i}">Which one is picture ${i + 1}</label><select id="pk-${i}" data-pkey="${i}">${second(p, i)}</select>` : ''}${used[p.type + p.key] > 1 ? '<small>Chosen twice. The last one is used.</small>' : ''}</div></div>`).join('') || '<p>No pictures found yet. Click the sheet to add one.</p>'}</div></div>
         ${btn('piecesgo', `Add ${plural(n, 'picture')}`, 'green', '', n ? '' : 'disabled')}</div>`;
     },
@@ -300,10 +305,14 @@
     icon: () => {
       const d = S.dialog, s = dset(), types = [...new Set(PM.usable(P).map(x => x.type))], keys = PM.artKeys(s), key = keys.includes(s.iconKey) ? s.iconKey : keys[0];
       return `<div class="stack">${head(d.pack || !s.group ? 'Pack icon' : 'Icon for ' + esc(s.name))}<p class="hint">This picture stands for your pack in the Textures menu${P.dynamicIcon && s.group ? ' while this variant is on' : ''}.</p>
-        ${d.pack && types.length > 1 ? `<div class="sets">${types.map(t => btn('icontype', PM.TYPE[t].label, 'small', t, t === s.type ? 'aria-current="true"' : '')).join('')}</div>` : ''}
+        ${d.pack && types.length > 1 ? `<div class="sets">${types.map(t => btn('icontype', PM.nameOf(t), 'small', t, t === s.type ? 'aria-current="true"' : '')).join('')}</div>` : ''}
         <div class="row">${btn('iconart', s.iconArt ? 'Replace custom picture' : 'Use a custom picture', 'green')}${s.iconArt ? btn('iconartx', 'Remove custom picture', '') : ''}<span class="hint">${sizes(PM.TYPE[s.type])}</span></div>
         ${s.iconArt ? iconPic(s) : `<h3>Or pick from your art</h3><div class="grid ${s.type === 'Logo' ? 'one' : ''}" style="--w:${Math.max(48, PM.TYPE[s.type].w)}">${keys.map(k => `<button type="button" class="slot ${key === k ? 'picked' : ''}" data-act="iconkey" data-arg="${k}" aria-pressed="${key === k}">${pic(s.type, k, s.cards[k])}<span>${esc(PM.cardInfo(s.type, k).name)}</span></button>`).join('')}</div>`}</div>`;
     },
+    mods: () => { const all = Object.values(PM.MODS); return `<div class="stack">${head('Cards from other mods')}<p>You can also change the textures of cards that other mods add to the game.</p>
+      <ol class="steps"><li><span>Download the Pack Factory Exporter, a small mod for your own game. Unzip it and move its folder into <span class="path">%AppData%/Balatro/Mods</span>.</span>${btn('exporter', 'Download exporter', 'small blue')}</li><li><span>Start Balatro with the other mod turned on. Open Mods, then Pack Factory Exporter, then Config, and click the mod.</span></li><li><span>A folder opens with a file in it. Drop that file anywhere on this page.</span>${btn('pickcards', 'Choose file', 'small green')}</li></ol>
+      ${all.length ? `<h3>Your mods</h3>${all.map(o => `<div class="box midbox row between modrow"><div><h3>${o.mod.name}</h3><p class="hint">${plural(o.types.reduce((n, t) => n + t.cards.length, 0), 'card')}${o.mod.version ? `, version ${o.mod.version}` : ''}${o.mod.author.length ? `, by ${o.mod.author.join(', ')}` : ''}</p></div>${btn('modx', 'Remove', 'small', esc(o.mod.id))}</div>`).join('')}<p class="hint">After a mod updates, export it again and add the new file. Your art stays.</p>` : ''}
+      <p class="hint">The original art stays in this browser. Your own mods don't include it unless you put it in. If you share one, credit the mod it's for.</p></div>`; },
     confirm: () => `<div class="stack"><h2 id="dlg-title">${esc(S.dialog.title)}</h2><p>${esc(S.dialog.text)}</p><div class="row">${btn('yes', esc(S.dialog.yes), '')}${btn('close', 'Cancel', 'grey')}</div></div>`
   };
   // Where a text change ends up when the card has no new art.
@@ -493,7 +502,7 @@
   };
 
   function openSheet(imgs, file) {        // imgs: [{c, scale}]
-    const parts = PM.TYPES.filter(t => t.file === file).map(t => ({ type: t.id, label: t.label, on: t.id === S.type }));
+    const parts = PM.TYPES.filter(t => t.file === file).map(t => ({ type: t.id, label: PM.nameOf(t.id), on: t.id === S.type }));
     if (file === 'Enhancers.png') parts.push({ gem: true, label: "The Soul's hovering gem", on: S.type === 'Spectral' });
     if (file === 'stickers.png') parts.push({ stakes: true, label: 'Stake stickers on Jokers', on: S.type === 'Stake' });
     if (!parts.some(p => p.on)) parts.forEach(p => { p.on = !!p.type; });
@@ -506,19 +515,20 @@
       const o = d.imgs.reduce((a, i) => ({ ...a, ...PF.art(i === main ? m : PF.crop(i.c, x * w * i.scale, y * h * i.scale, w * i.scale, h * i.scale), i.scale) }), {});
       return { o, m };
     };
-    const isOriginal = (type, x, y, m) => { if (!d.skip || !PF.game) return false; const o = PF.original(type, x, y, type === 'Skin' && d.mode !== 'new' && (setsOf('Skin').find(s => s.id === S.set) || setsOf('Skin')[0] || {}).hc); return PF.same(main.scale === 2 ? o : PF.crop(o, 0, 0, o.width, o.height, m.width, m.height), m); };
+    const isOriginal = (type, x, y, m) => { if (!d.skip || !PF.sheetOf(type) || x === null) return false; const o = PF.original(type, x, y, type === 'Skin' && d.mode !== 'new' && (setsOf('Skin').find(s => s.id === S.set) || setsOf('Skin')[0] || {}).hc); return PF.same(main.scale === 2 ? o : PF.crop(o, 0, 0, o.width, o.height, m.width, m.height), m); };
     commit(() => {
       for (const p of d.parts.filter(x => x.on)) {
         if (p.gem) { const g = cell(PM.TYPE.Seal, 0, 1); if (g && !isOriginal('Seal', 0, 1, g.m)) { const s = ensure('Spectral'), i = PM.cardInfo('Spectral', 'c_soul'); put(s, 'c_soul', 'soul', g.o); if (!s.cards.c_soul.art && PF.game) put(s, 'c_soul', 'art', PF.art(PF.original('Spectral', i.x, i.y), 2)); n++; } continue; }
         if (p.stakes) { const s = ensure('Stake'); for (const [k, [x, y]] of Object.entries(STICKER_SPOT)) { const g = cell(PM.TYPE.Sticker, x, y); if (g) { put(s, k, 'sticker', g.o, d.mode === 'other'); n++; } } continue; }
         const t = PM.TYPE[p.type], had = setsOf(p.type).some(s => PM.artKeys(s).length), got = {};
         for (const [k, , x, y, sx, sy] of t.cards) {
+          if (x === null) continue; // Not on this mod's sheet any more.
           if (p.type === 'Blind') {
             const f = t.cols, row = PF.crop(main.c, 0, y * t.h * main.scale, f * t.w * main.scale, t.h * main.scale); if (PF.blank(row)) continue;
             const o0 = d.skip && PF.game && PF.crop(PF.game[t.file].img, 0, y * t.h * 2, f * t.w * 2, t.h * 2, row.width, row.height); if (o0 && PF.same(o0, row)) continue;
             got[k] = { art: d.imgs.reduce((a, i) => ({ ...a, ...PF.art(i === main ? row : PF.crop(i.c, 0, y * t.h * i.scale, f * t.w * i.scale, t.h * i.scale), i.scale, f) }), {}) }; continue;
           }
-          const a = cell(t, x, y), so = sx === undefined ? null : cell(t, sx, sy); if (!a && !(so && PM.CAN_SOUL.includes(p.type) && !isOriginal(p.type, sx, sy, so.m))) continue;
+          const a = cell(t, x, y), so = sx === undefined || sx === null ? null : cell(t, sx, sy); if (!a && !(so && PM.CAN_SOUL.includes(p.type) && !isOriginal(p.type, sx, sy, so.m))) continue;
           if (a && isOriginal(p.type, x, y, a.m) && (!so || isOriginal(p.type, sx, sy, so.m))) continue;
           got[k] = { art: a && a.o, soul: so && so.o };
         }
@@ -533,6 +543,7 @@
   // Everything dropped or chosen lands here. target is a card key, or '' for the whole tab.
   async function take(files, target, field = 'art', keep = false) {
     try {
+      const cards = files.filter(f => /\.json$/i.test(f.name)); if (cards.length) return openCards(cards);
       const zip = files.find(f => /\.(zip|project)$/i.test(f.name)); if (zip) return openProject(zip);
       const type = S.dialog && S.dialog.type || S.type, t = field === 'art' || field === 'soul' ? PM.TYPE[type] : size(field);
       const imgs = []; for (const f of files) if (/^image\//.test(f.type) || /\.(png|webp|gif|jpe?g|bmp)$/i.test(f.name)) imgs.push({ name: f.name, c: await PF.fromFile(f) });
@@ -604,12 +615,36 @@
     try {
       let txt; if (/\.zip$/i.test(file.name)) { const z = await PF.unzip(file), k = Object.keys(z).find(n => n.endsWith('pack-maker.project')); if (!k) throw new Error('That zip wasn\'t made here, so it can\'t be opened as a project. You can still add its sheets one by one.'); txt = PF.text(await z[k]()); } else txt = await file.text();
       let o = JSON.parse(txt); if (o && o.v === 1 && validProject(o)) o = PM.fromV1(o);
-      if (!o || !Array.isArray(o.packs) || !o.packs.length || !o.packs.every(validProject)) throw 0;
+      if (!o || !Array.isArray(o.packs) || !o.packs.length || !o.packs.every(x => x && Array.isArray(x.sets))) throw 0;
+      await adoptCards(o); if (!o.packs.every(validProject)) throw 0;
       const ids = {}, packs = o.packs.map(x => { const n = cleanPack(x); ids[x.id] = n.id; return n; }), mod = o.mod && typeof o.mod === 'object' ? cleanMod(o.mod, ids) : null;
       if (S.dialog) { S.queue = []; S.dialog.back = null; closeDialog(); }
       commit(() => { dropBlank(); D.packs.push(...packs); if (mod && mod.packs.length) D.mods.push(mod); D.pack = packs[0].id; D.mod = mod ? mod.id : ''; S.set = ''; }, true); S.type = P.sets[0] ? P.sets[0].type : S.type; go('cards'); toast(`Opened ${packs.length > 1 ? packs.length + ' packs' : `"${P.name || 'Unnamed pack'}"`}.`);
     } catch (e) { toast(e && e.message && !(e instanceof SyntaxError) ? e.message : 'That project file could not be opened.', true); }
   }
+  // Files from the Pack Factory Exporter: the cards of another mod.
+  async function openCards(files) {
+    const added = [], failed = [];
+    for (const f of files) try {
+      let o; try { o = JSON.parse(await f.text()); } catch { throw new Error(`"${f.name}" could not be read.`); }
+      o = PM.readCards(o); const id = o.mod.id, old = PM.MODS[id]; if (!o.types.length) throw new Error(`${o.mod.name} has no Jokers, consumables or vouchers, so there's nothing to edit here yet.`);
+      const types = PM.addCards(old ? PM.mergeCards(o, old, D.packs) : o); await PF.loadMod(id);
+      try { await PF.saveAll([['cards:' + id, PM.MODS[id]]], []); } catch { toast('This browser won\'t save these cards, so you\'ll have to add the file again next time.', true); }
+      added.push([o.mod.name, types]);
+    } catch (e) { console.error(e); failed.push(e.message); }
+    if (added.length) {
+      S.queue = []; if (S.dialog) { S.dialog.back = null; closeDialog(); }
+      S.type = added[0][1][0].id; S.set = ''; S.find = ''; S.show = 'all'; S.pick = null; save(); go('cards');
+      const n = added.reduce((a, [, t]) => a + t.reduce((b, x) => b + x.cards.length, 0), 0); toast(`Added ${plural(n, 'card')} from ${added.map(a => a[0]).join(' and ')}.`);
+    }
+    failed.forEach(x => toast(x, true));
+  }
+  // Opened packs bring the names of the cards they change, for mods that aren't here yet.
+  async function adoptCards(o) {
+    for (const x of Array.isArray(o.cards) ? o.cards : []) { const c = PM.readCards(x), id = c.mod.id, had = PM.MODS[id]; PM.addCards(had ? PM.mergeCards(had, c, o.packs) : c); await PF.loadMod(id); PF.saveAll([['cards:' + id, PM.MODS[id]]], []).catch(() => {}); }
+  }
+  const usesMod = (l, id) => l.some(p => p.sets.some(s => (PM.TYPE[s.type] || {}).mod === id && Object.keys(s.cards).length));
+
   const blankPack = p => !p.sets.length && !p.name && !p.packText;
   const dropBlank = () => { const gone = D.packs.filter(blankPack).map(p => p.id); D.packs = D.packs.filter(p => !gone.includes(p.id)); D.mods.forEach(m => { m.packs = m.packs.filter(x => !gone.includes(x.id)); }); D.mods = D.mods.filter(m => m.packs.length); };
   const editPack = id => { D.pack = id; D.mod = ''; bind(); S.set = ''; S.find = ''; if (P.sets[0]) S.type = P.sets[0].type; save(); };
@@ -620,6 +655,14 @@
   const A = {
     tab: go, close: () => { tidyDialog(); closeDialog(); }, yes: () => { const f = S.dialog.go; closeDialog(); f(); },
     undo: () => step(undo, redo), redo: () => step(redo, undo), goto: arg => { const [tab, id] = arg.split('|'); if (id) editPack(id); go(tab); },
+    mods: () => openDialog({ kind: 'mods' }), pickcards: () => pick('.json', true, f => openCards(f)),
+    exporter: async () => { try { const dir = 'PackFactoryExporter/', files = await Promise.all(['PackFactoryExporter.json', 'main.lua'].map(async f => { const x = await fetch('exporter/' + dir + f); if (!x.ok) throw 0; return { name: dir + f, data: await x.text() }; })); PF.save(PF.zip(files), 'PackFactoryExporter.zip'); toast('The exporter is in your downloads.'); } catch { toast('The exporter could not be downloaded. Try again in a moment.', true); } },
+    modx: id => {
+      const name = PM.MODS[id].mod.name; if (usesMod(D.packs, id)) return toast(`Your packs have art for ${name}. Remove that art first.`, true);
+      if ([...undo, ...redo].some(d => usesMod(d.packs, id))) { undo = []; redo = []; }
+      for (const d of [D, ...undo, ...redo]) for (const p of d.packs) p.sets = p.sets.filter(s => PM.TYPE[s.type].mod !== id);
+      if (PM.TYPE[S.type].mod === id) { S.type = 'Joker'; S.set = ''; } PM.removeCards(id); PF.loadMod(id); PF.saveAll([], ['cards:' + id]).catch(() => {}); save(true); render(); toast(`Removed ${name}.`);
+    },
     library: () => openDialog({ kind: 'packs' }), openpack: id => { if (id !== D.pack) editPack(id); go('cards'); },
     newpack: () => { const old = D.packs.find(blankPack); if (old) editPack(old.id); else commit(() => { const p = PM.newPack(); D.packs.push(p); D.pack = p.id; D.mod = ''; S.set = ''; }); go('cards'); },
     copypack: id => commit(() => { const p = D.packs.find(x => x.id === id), n = { ...clone(p), id: PM.newId(), name: (p.name || 'Unnamed pack') + ' copy' }; D.packs.splice(D.packs.indexOf(p) + 1, 0, n); }, true),
@@ -646,7 +689,7 @@
     pickmode: () => { S.pick = S.pick ? null : new Set(); render(); }, picktoggle: k => { S.pick.has(k) ? S.pick.delete(k) : S.pick.add(k); render(); },
     pickall: () => { S.pick = new Set(Object.entries(cur().cards).filter(([, c]) => c.art || c.soul || c.sticker).map(([k]) => k)); render(); },
     pickclear: () => { const n = S.pick.size; commit(() => { const s = cur(); for (const k of S.pick) { const c = s.cards[k]; if (c) { delete c.art; delete c.soul; delete c.sticker; tidy(s, k); } } S.pick = null; }); toast(`Removed art from ${plural(n, 'card')}. You can undo it.`); },
-    pick: () => pick('image/*', true, f => take(f, '')),
+    pick: () => pick('image/*,.json', true, f => take(f, '')),
     edit: arg => { const [set, key] = arg.split('|'); openDialog({ kind: 'card', set, key, type: set ? byId(set).type : S.type }); },
     step: n => { const d = S.dialog, l = PM.TYPE[d.type].cards, k = l[l.findIndex(x => x[0] === d.key) + +n]; if (k) { tidyDialog(); d.key = k[0]; S.edit = ''; render(); } },
     art: f => pick('image/*', true, x => take(x, S.dialog.key, f)), artx: f => commit(() => { delete dcard()[f]; if (f === 'art') delete dcard().nomark; delete dcard()[f === 'soul' ? 'move' : f === 'art' ? 'colour' : '']; tidy(dset(), S.dialog.key); }),
@@ -669,7 +712,7 @@
         }
       });
       const types = Object.keys(got); if (types.length && !got[S.type]) { S.type = types[0]; S.set = ''; }
-      closeDialog(); const n = Object.values(got).reduce((a, b) => a + b, 0); toast(`Added ${plural(n, 'picture')}${types.length > 1 ? ' to ' + types.map(t => PM.TYPE[t].label).join(', ') : ''}.${empty ? ` ${plural(empty, 'empty frame')} skipped.` : ''}`);
+      closeDialog(); const n = Object.values(got).reduce((a, b) => a + b, 0); toast(`Added ${plural(n, 'picture')}${types.length > 1 ? ' to ' + types.map(PM.nameOf).join(', ') : ''}.${empty ? ` ${plural(empty, 'empty frame')} skipped.` : ''}`);
     },
     cropset: how => { cropTo(S.dialog, how); drawCrop(); }, cropsmooth: () => { S.dialog.smooth = !S.dialog.smooth; render(); },
     cropgo: () => { const d = S.dialog, c = PF.place(d.c, d.w, d.h, d); if (PF.blank(c)) return toast('The image is outside the frame. Drag it back in first.', true); d.done(c, d.key); closeDialog(); },
@@ -763,7 +806,8 @@
   document.addEventListener('dragleave', e => { if (!e.relatedTarget) cool(); });
   document.addEventListener('drop', e => {
     if (!e.dataTransfer.files.length) return; e.preventDefault(); const z = e.target.closest && e.target.closest('[data-drop]'); cool();
-    const files = [...e.dataTransfer.files]; if (S.dialog && S.dialog.kind !== 'card') return;
+    const files = [...e.dataTransfer.files]; if (files.some(f => /\.json$/i.test(f.name))) return take(files, '');
+    if (S.dialog && S.dialog.kind !== 'card') return;
     if (S.dialog && S.dialog.kind === 'card' && !z) return toast('Drop it on one of the art boxes.');
     if (!z && S.tab !== 'cards' && !files.some(f => /\.(zip|project)$/i.test(f.name))) { S.tab = 'cards'; render(); }
     take(files, z ? z.dataset.drop : '', z && z.dataset.field || 'art');
@@ -774,7 +818,8 @@
   (async () => {
     try {
       const o = await PF.get('state');
-      if (o && o.v === 2) { const packs = (await Promise.all(o.ids.map(id => PF.get('pack:' + id)))).filter(validProject); stored = o.ids; if (packs.length) D = { packs: packs.map(PM.normalise), mods: o.mods, pack: o.pack, mod: o.mod }; }
+      for (const id of o && o.cards || []) try { PM.addCards(PM.readCards(await PF.get('cards:' + id))); await PF.loadMod(id); } catch { /* that mod has to be added again */ }
+      if (o && o.v === 2) { const packs = (await Promise.all(o.ids.map(id => PF.get('pack:' + id)))).filter(validProject); stored = packs.map(p => p.id); if (packs.length) D = { packs: packs.map(PM.normalise), mods: o.mods, pack: o.pack, mod: o.mod }; }
       else { const old = await PF.get('project'); if (old && old.v === 1 && validProject(old)) { const x = PM.fromV1(old); D = { packs: x.packs, mods: [x.mod], pack: '', mod: '' }; } }
       bind(); PM.normalise(P); if (P.sets[0]) S.type = P.sets[0].type;
     } catch { /* private window: start fresh */ }

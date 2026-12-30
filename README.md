@@ -28,6 +28,7 @@ empty outlines instead. The browser tab icon, `favicon.ico` and `icon.png`, is t
 
 - Playing Cards, Jokers, Tarots, Planets, Spectrals, Vouchers, Booster Packs, Decks, Enhanced Cards, Seals, Tags, Blinds, Stakes and Stickers
 - The title logo on the main menu
+- Jokers, consumables and vouchers from other mods, including new types of consumable (see below)
 - Whole sheets, one image per card, or home-made sheets with a mix of things on them, at 1x, 2x or both
 - Several packs in one mod, with a coloured Mods menu description and an icon. The description ends with a small credit to this site.
 - Playing card skins for any number of cards, with high contrast and other colour versions
@@ -42,7 +43,18 @@ empty outlines instead. The browser tab icon, `favicon.ico` and `icon.png`, is t
 - New names and descriptions, custom badges
 - Balatro's text colours and effects. Underline, strikethrough, outline and custom colours need a recent Steamodded
 
-Not yet: cards added by other mods, and importing packs made elsewhere.
+Not yet: decks, booster packs, enhancements, tags, blinds and stakes from other mods, and importing packs made elsewhere.
+
+## Cards from other mods
+
+The site can't know every mod, so the cards come from the artist's own game. `exporter/PackFactoryExporter` is a small mod with a
+button for each installed mod that adds cards. It writes one file with every card's key, name, description, numbers and
+original art. Dropping that file on the site adds the mod's cards next to the game's own.
+
+- The exporter already saves every kind of card, so files made today keep working when the site supports more of them.
+- The original art stays in the artist's browser. Downloads and saved packs only carry the names and places of the cards.
+- Exported packs don't depend on the other mod. Without it, its cards are left out and the rest works.
+- After a mod updates, adding a new file replaces the old one. Cards the mod no longer has are kept if a pack has art for them.
 
 ## Files
 
@@ -53,6 +65,7 @@ Not yet: cards added by other mods, and importing packs made elsewhere.
 | `js/richtext.js` | Balatro's text codes: drawing them like the game, and editing them. |
 | `js/engine.js` | Turns a project into `main.lua` and the mod's `.json`, and finds problems. Also runs in Node. |
 | `js/runtime.js` | The `textures.lua` that goes into every texture mod. It makes the art work with or without Malverk. |
+| `js/mods.js` | Reads the exporter's files and adds the cards of other mods. Also runs in Node. |
 | `js/files.js` | Images, sheets, zips and saving. |
 | `js/app.js` | The interface. |
 | `js/drag.js` | Picking up cards: they tilt, swing and spring back as in the game. Also the sway of the title screen card. |

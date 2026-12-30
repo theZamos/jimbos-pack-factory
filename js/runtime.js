@@ -264,6 +264,95 @@ if Malverk and not SMODS.PackMakerChanges then
     end
 end
 
+-- Some mods turn to another picture on their own sheet while you play, which would be an empty spot on a pack's
+-- sheet. So a sprite with a pack's art keeps its own spot. Shared by every mod, like the cards above.
+local function keep_spots()
+    if SMODS.PackMakerSpots then return end
+    local L = { sheets = {}, spots = setmetatable({}, { __mode = 'k' }) }
+    SMODS.PackMakerSpots = L
+
+    local original = Sprite.set_sprite_pos
+    function Sprite:set_sprite_pos(pos, ...)
+        if self.atlas and L.sheets[self.atlas.key or self.atlas.name or ''] and not L.spots[pos or ''] then
+            local spot = self.pack_maker_spot or self.sprite_pos
+            if L.spots[spot or ''] then pos = spot end
+        end
+        original(self, pos, ...)
+        self.pack_maker_spot = L.spots[pos or ''] and pos or nil
+    end
+end
+
+-- Cards from other mods. Their textures are left out when that mod isn't installed.
+local absent = {}
+local function here(t)
+    if not t.needs then return true end
+    if next(SMODS.find_mod(t.needs)) then
+        keep_spots()
+        return true
+    end
+    absent[mod.prefix .. '_' .. t.key] = true
+end
+local function present(p)
+    for _, field in ipairs({ 'textures', 'toggle_textures' }) do
+        local kept = {}
+        for _, key in ipairs(p[field] or {}) do
+            if not absent[key] then kept[#kept + 1] = key end
+        end
+        if p[field] then p[field] = kept end
+    end
+    return p
+end
+
+local SHEETS = { 'lc_atlas', 'hc_atlas', 'soul_atlas', 'lc_soul_atlas', 'hc_soul_atlas' }
+local function text_of(card, key)
+    local all = G.localization.descriptions[card.set]
+    return all and all[key]
+end
+
+-- What a modded card was like before any pack changed it.
+local function remember(card, key, new_text)
+    if new_text and not text_of(card, key) then
+        G.localization.descriptions[card.set] = G.localization.descriptions[card.set] or {}
+        G.localization.descriptions[card.set][key] = { name = card.name or key, text = {} }
+    end
+    local was, text = card.plain, text_of(card, key)
+    if not was then
+        was = { atlas = card.atlas, pos = card.pos or { x = 0, y = 0 }, soul_pos = card.soul_pos, badge = card.set_card_type_badge }
+        for _, name in ipairs(SHEETS) do was[name] = card[name] end
+        card.plain = was
+    end
+    -- Text that isn't a pack's is the mod's own, also after changing the game's language.
+    if text and not (was.shown and was.shown.name == text.name and was.shown.text == text.text) then
+        was.text = { name = text.name, text = text.text }
+    end
+    return was, text
+end
+
+-- The exact spot of every modded card on this mod's sheet, and nothing left that points at the mod's own.
+local function settle(t)
+    local columns, hovering, n = math.floor(G.ASSET_ATLAS[t.key].image:getWidth() / G.ASSET_ATLAS[t.key].px), {}, -1
+    local spots = SMODS.PackMakerSpots.spots
+    local function spot(now)
+        n = n + 1
+        local x, y = n % columns, math.floor(n / columns)
+        if not (now and now.x == x and now.y == y and not now.draw) then now = { x = x, y = y } end
+        spots[now] = true
+        return now
+    end
+    SMODS.PackMakerSpots.sheets[t.key] = true
+    for _, key in ipairs(t.soul_keys or {}) do hovering[key] = true end
+    for _, key in ipairs(t.keys) do
+        local card = G.P_CENTERS[key]
+        local mine = card and card.atlas == t.key
+        local pos = spot(mine and card.pos)
+        local layer = hovering[key] and spot(mine and card.soul_pos) or false
+        if mine then
+            card.pos, card.soul_pos = pos, layer
+            for _, name in ipairs(SHEETS) do card[name] = nil end
+        end
+    end
+end
+
 -- Blind colours and movement only apply while the card really shows this mod's art.
 local function finish()
     for _, t in ipairs(textures) do
@@ -273,6 +362,7 @@ local function finish()
         end
     end
     for _, t in ipairs(textures) do
+        if t.needs then settle(t) end
         for key, colour in pairs(t.blind_colours or {}) do
             local blind = G.P_BLINDS[key]
             if blind and blind.atlas == t.key then
@@ -284,6 +374,7 @@ local function finish()
             local card = G.P_CENTERS[key]
             if card and card.atlas == t.key and card.soul_pos then
                 card.soul_pos = { x = card.soul_pos.x, y = card.soul_pos.y, draw = mover(name) }
+                if t.needs then SMODS.PackMakerSpots.spots[card.soul_pos] = true end
             end
         end
     end
@@ -291,8 +382,21 @@ end
 
 if Malverk then
     -- Malverk never resets booster text or the blank card front, so put those back before it applies the chosen packs.
-    local changed = {}
+    local changed, modded = {}, {}
     local function restore()
+        -- It doesn't know cards from other mods at all, so give it what it keeps for the game's own.
+        for key, new_text in pairs(modded) do
+            local card = G.P_CENTERS[key]
+            if card then
+                local was, text = remember(card, key, new_text)
+                card.atlas, card.pos, card.soul_pos, card.set_card_type_badge = was.atlas, was.pos, was.soul_pos, was.badge
+                for _, name in ipairs(SHEETS) do card[name] = was[name] end
+                if text then text.name, text.text = was.text.name, was.text.text end
+                card.default_atlas = was.atlas or G.ASSET_ATLAS[card.set] and card.set or 'centers'
+                card.default_pos, card.default_soul = was.pos, was.soul_pos or '1'
+                card.default_card_type_badge, card.default_loc_txt = was.badge or '1', was.text
+            end
+        end
         for key in pairs(changed) do
             local card = G.P_CENTERS[key]
             local text = card and card.set == 'Booster' and G.localization.descriptions.Other[key:sub(1, -3)]
@@ -310,16 +414,54 @@ if Malverk then
         restore()
         update(...)
         finish()
+        for key in pairs(modded) do
+            local card = G.P_CENTERS[key]
+            local text = card and text_of(card, key)
+            if text and card.plain.text and text.text ~= card.plain.text.text or text and card.plain.text and text.name ~= card.plain.text.name then
+                card.plain.shown = { name = text.name, text = text.text }
+            end
+        end
+        -- Cards already on screen got their sprites before their spots were settled.
+        for _, shown in pairs(G.I.CARD) do
+            local key = shown.config and shown.config.center_key
+            local card = key and modded[key] ~= nil and G.P_CENTERS[key]
+            if card and shown.set_sprites and not (shown.params or {}).texture_pack and SMODS.PackMakerSpots and SMODS.PackMakerSpots.sheets[card.atlas or ''] then
+                shown:set_sprites(card)
+            end
+        end
         SMODS.PackMakerLocked.refresh()
         SMODS.PackMakerLogo.refresh()
     end
     return function(t)
         if t.set == 'Logo' then return SMODS.PackMakerLogo.add(t) end
-        for _, key in ipairs(t.keys) do changed[key] = true end
+        if not here(t) then return end
+        for _, key in ipairs(t.keys) do
+            changed[key] = true
+            if t.needs then modded[key] = modded[key] or t.localization ~= nil end
+        end
+        if t.needs then
+            -- A type of card that a mod added needs a name for the menu, and a list to look in.
+            local set, utils = t.set, AltTextures_Utils
+            if not utils.loc_keys[set] then
+                utils.loc_keys[set], utils.default_atlas[set] = 'b_' .. set:lower() .. '_cards', 'centers'
+            end
+            function t.inject(self)
+                local keys, pool = Malverk.keys[set], G.P_CENTER_POOLS[set]
+                if not utils.selectors[set] then Malverk.keys[set] = keys or {} end
+                G.P_CENTER_POOLS[set] = pool or {}
+                AltTexture.inject(self)
+                Malverk.keys[set], G.P_CENTER_POOLS[set] = keys, pool
+            end
+        end
         t = AltTexture(t)
         textures[#textures + 1], SMODS.PackMakerLocked.textures[t.key] = t, t
     end, function(p)
-        for key in pairs(p.loc_txt.localization or {}) do changed[key] = true end
+        if #present(p).textures == 0 then return end
+        for key in pairs(p.loc_txt.localization or {}) do
+            changed[key] = true
+            local card = G.P_CENTERS[key]
+            if not card or card.original_mod then modded[key] = true end
+        end
         p = TexturePack(p)
         SMODS.PackMakerChanges.packs[p.key] = p
         return p
@@ -341,14 +483,16 @@ local function sheet(key, path, size, frames)
 end
 
 local function texture(t)
+    if not here(t) then return end
     t.key = 'alt_tex_' .. mod.prefix .. '_' .. t.key
-    sheet(t.key, t.path, SIZES[t.set], t.frames)
+    sheet(t.key, t.path, t.px and { t.px, t.py } or SIZES[t.set], t.frames)
     if t.stickers then sheet(t.key .. '_stickers', (t.path:gsub('%.png$', '_stickers.png'))) end
     if t.soul then sheet(t.key .. '_soul', t.soul) end
     textures[#textures + 1], by_key[t.key] = t, t
 end
 
 local function pack(p)
+    present(p)
     p.switch = 'pack_' .. p.key
     if on[p.switch] == nil then on[p.switch] = true end
     for _, key in ipairs(p.toggle_textures or {}) do
@@ -365,7 +509,7 @@ end
 local function words(card, set, key, new)
     if not new then return end
     if set == 'Booster' then set, key = 'Other', key:sub(1, -3) end
-    local text = G.localization.descriptions[set][key]
+    local text = (G.localization.descriptions[set] or {})[key]
     if text then
         text.name = new.name or text.name
         text.text = new.text or text.text
@@ -395,6 +539,7 @@ local function apply(t)
             list[key] = sprite(t.key, pos or seals[key])
             if G['shared_sticker_' .. key] then G['shared_sticker_' .. key] = sprite(t.key, pos or seals[key]) end
         elseif item then
+            if t.needs then remember(item, key, t.localization) end
             item.plain = item.plain or { pos = item.pos, soul_pos = item.soul_pos }
             item.atlas = t.key
             item.pos = pos or item.plain.pos

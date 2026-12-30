@@ -1,0 +1,13 @@
+{
+  "id": "PackFactoryExporter",
+  "name": "Pack Factory Exporter",
+  "author": ["theZamos"],
+  "description": "Saves the cards of your other mods to a file, so you can change their textures at https://jimbospackfactory.com/",
+  "prefix": "pfexport",
+  "main_file": "main.lua",
+  "version": "1.0.0",
+  "priority": 1000,
+  "badge_colour": "3FC7EB",
+  "badge_text_colour": "FFFFFF",
+  "dependencies": ["Steamodded (>=1.0.0~BETA-0827)"]
+}
